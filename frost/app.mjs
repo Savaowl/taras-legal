@@ -1443,8 +1443,10 @@ function receive(state) {
       const victim = state.p.find(p => p.id === e.toId);
       const near = victim ? .16/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12) : .05;
       deathSound(e.toId === current.id ? .22 : near,victim?.hero,e.toId === current.id || !victim ? null : [victim.x,victim.z]);
-      if (e.fromId === current.id && e.toId !== current.id && e.w === 3 && Math.random() < .5) voice('war_sniper',.7,.5);
-      if (e.fromId === current.id && e.toId !== current.id) announce(e);
+      if (e.fromId === current.id && e.toId !== current.id && WEAPONS[e.w]?.scope && Math.random() < .5) voice('war_sniper',.7,.5);
+      const first = !current.blooded && e.fromId !== e.toId;
+      if (first) current.blooded = true;
+      if (e.fromId === current.id && e.toId !== current.id) announce(e,first);
     }
     if (e.type === 'hit') {
       const victim = state.p.find(p => p.id === e.to);
@@ -1476,6 +1478,7 @@ function receive(state) {
       if (victim) headshotSound(.14/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12),e.helm && victim.hp > 0);
     }
     if (e.type === 'round') {
+      current.blooded = false;
       announceText([`РАУНД ${e.n}`],'Закуп · 5 секунд');
       const point = state.score && Math.max(state.score.T,state.score.CT) === session.rules.rounds-1;
       if (!playNamed(['letsgo.wav','locknload.wav','moveout.wav'],.14)) {
@@ -1557,8 +1560,9 @@ const voiceMulti = { 2:['Double kill',['doublekill.wav']], 3:['Triple kill',['tr
   5:['Ultra kill',['ultrakill.wav','megakill.wav']], 6:['Monster kill',['monsterkill.wav','ludicrouskill.wav','holyshit.wav']] };
 const voiceStreak = { 3:['Killing spree',['killingspree.wav']], 5:['Rampage',['rampage.wav']], 8:['Dominating',['dominating.wav','unstoppable.wav']],
   12:['Godlike',['godlike.wav','wickedsick.wav']] };
-function announce(e) {
-  const voice = voiceMulti[Math.min(6,e.multi)] || voiceStreak[e.streak] || (e.hs ? ['Headshot',['headshot.wav']] : null);
+function announce(e, first = false) {
+  const voice = voiceMulti[Math.min(6,e.multi)] || voiceStreak[e.streak] || (e.w === KNIFE ? ['Humiliation',['humiliation.wav']] : null)
+    || (first ? ['First blood',['firstblood.wav']] : null) || (e.hs ? ['Headshot',['headshot.wav']] : null);
   if (voice) say(voice[0],voice[1]);
   if (e.multi >= 2) sfx(e.multi >= 3 ? 'levelup' : 'mallet',.45);
   const lines = [];
