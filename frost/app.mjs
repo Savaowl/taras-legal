@@ -79,7 +79,9 @@ function startMusic() {
     musicPlayer.preload = 'none';
     musicPlayer.loop = true;
     audio.createMediaElementSource(musicPlayer).connect(musicBus);
-    lobbyPlayer = new Audio(importedMusicUrl || lobbyTrack || 'audio/shchedryk.ogg');
+    lobbyPlayer = new Audio();
+    lobbyPlayer.crossOrigin = 'anonymous';
+    lobbyPlayer.src = importedMusicUrl || lobbyTrack || 'audio/shchedryk.ogg';
     lobbyPlayer.loop = true;
     audio.createMediaElementSource(lobbyPlayer).connect(musicBus);
   }
@@ -187,12 +189,15 @@ let storedLoaded = false;
 // Sounds the host copied into public/audio/cs are fetched for every player.
 async function loadServerSounds() {
   try {
-    const list = await (await fetch(TG ? 'audio/cs/index.json' : '/api/sounds')).json();
-    if (list.lobby) { lobbyTrack = list.lobby; if (lobbyPlayer && !importedMusicUrl) { lobbyPlayer.src = lobbyTrack; updateTrack(); } }
+    // In Telegram the sounds live on the game server (FROST_SERVER), not in the public Mini App build.
+    const base = TG && API ? API : '';
+    const list = await (await fetch(TG && !API ? 'audio/cs/index.json' : base+'/api/sounds')).json();
+    const at = url => url.startsWith('/') ? base+url : url;
+    if (list.lobby) { lobbyTrack = at(list.lobby); if (lobbyPlayer && !importedMusicUrl) { lobbyPlayer.src = lobbyTrack; updateTrack(); } }
     const wanted = new Map();
     for (const url of list.files || []) {
       const name = url.split('/').pop().toLowerCase();
-      if (CS_NAMED.has(name) && !wanted.has(name)) wanted.set(name,url);
+      if (CS_NAMED.has(name) && !wanted.has(name)) wanted.set(name,at(url));
     }
     for (const [name,url] of wanted) {
       fetch(url).then(r => r.ok ? r.arrayBuffer() : null).then(bytes => bytes && useSoundFile(name,bytes)).catch(() => {});
