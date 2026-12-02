@@ -1,0 +1,2011 @@
+import { MAPS, WEAPONS, GRENADES, PICKUPS, DEFAULT_RULES, MAX_PLAYERS, roomRules, Match, STEP, move, eyeHeight, direction, lineOfSight, siteAt, TEAMS, BOMB, KNIFE, GRENADE_HAND, BUY_MENU, EQUIPMENT } from './arena.mjs';
+import { Renderer, scenic, firstPerson, preloadHeroes } from './render.mjs';
+import { HEROES, modelHeroes, playerHero } from './heroes.mjs';
+
+const $ = id => document.getElementById(id);
+const home = $('home');
+const game = $('game');
+const canvas = $('match-canvas');
+const pause = $('pause');
+const help = $('help');
+const shop = $('shop');
+const heroDialog = $('hero-dialog');
+const codeField = $('join-code');
+const roomButton = $('room-button');
+const modes = ['create','join','practice'];
+const tabs = modes.map(mode => $(mode+'-tab'));
+const keys = new Set();
+const motionCodes = new Set(['KeyW','KeyA','KeyS','KeyD','KeyG','KeyR','KeyB','KeyQ','KeyC','KeyE','KeyV','ShiftLeft','ShiftRight','Space','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
+const ruleFields = [$('round-minutes'),$('round-frags'),$('room-until'),$('room-bots'),$('bot-skill'),$('game-mode'),$('round-wins')];
+const tokenFormat = new Intl.NumberFormat('uk-UA');
+// Inside Telegram the page is a Mini App. FROST_SERVER (set in config.js) points
+// at the Node server that hosts rooms with friends; without it only bots work.
+const TG = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
+const API = String(window.FROST_SERVER || '').replace(/\/+$/,'');
+const ROOMS = !TG || Boolean(API);
+const grenadeIcons = ['✹','✦','❄','☁'];
+const presses = [0,0,0,0];
+const settings = {
+  get(key) { try { return localStorage.getItem(`frost:${key}`) || ''; } catch { return ''; } },
+  set(key, value) { try { localStorage.setItem(`frost:${key}`,value); } catch { /* The session still works. */ } },
+};
+
+let map = 'square';
+let action = 'create';
+let avatar = settings.get('avatar');
+let hero = playerHero(settings.get('hero') || undefined,Boolean(avatar));
+let muted = settings.get('muted') === '1';
+let scene;
+let renderer;
+let heroPreview;
+let session;
+let audio;
+let customAudio;
+const shotClips = new Map();
+const soundNames = ['citrus','snowgun','carol','ice','lights','salute','flash','frost'];
+const bundledClips = new Map();
+async function loadClip(name) {
+  try {
+    const response = await fetch('audio/'+name+'.ogg');
+    if (response.ok) bundledClips.set(name,await audio.decodeAudioData(await response.arrayBuffer()));
+  } catch { /* Synthesized effects cover unsupported codecs. */ }
+}
+function playClip(clip,volume,limit,rate = 1) {
+  const src = audio.createBufferSource(), gain = audio.createGain();
+  src.buffer = clip;
+  src.playbackRate.value = rate;
+  gain.gain.value = Math.min(.85,volume*4);
+  src.connect(gain).connect(effectsBus);
+  src.start(0,0,Math.min(clip.duration,limit));
+}
+let musicBus, effectsBus, noiseBuffer;
+const effectsSlider = $('effects-volume');
+effectsSlider.value = settings.get('effects-volume') || '75';
+function updateEffects() {
+  const value = Number(effectsSlider.value);
+  $('effects-level').value = value+'%';
+  if (effectsBus) effectsBus.gain.setTargetAtTime(muted ? 0 : value/100,audio.currentTime,.012);
+}
+updateEffects();
+effectsSlider.addEventListener('input',() => {
+  settings.set('effects-volume',effectsSlider.value);
+  updateEffects();
+});
+let musicPlayer, lobbyPlayer, importedMusicUrl, lobbyTrack = '';
+// Lobby: «Щедрик» (or the imported gamestartup.mp3); in a match: Jingle Bells.
+function startMusic() {
+  if (!musicPlayer) {
+    musicPlayer = new Audio();
+    musicPlayer.preload = 'none';
+    musicPlayer.loop = true;
+    audio.createMediaElementSource(musicPlayer).connect(musicBus);
+    lobbyPlayer = new Audio(importedMusicUrl || lobbyTrack || 'audio/shchedryk.ogg');
+    lobbyPlayer.loop = true;
+    audio.createMediaElementSource(lobbyPlayer).connect(musicBus);
+  }
+  updateTrack();
+}
+function updateTrack() {
+  if (!musicPlayer) return;
+  if (session && !musicPlayer.src) musicPlayer.src = 'audio/jingle.ogg';
+  const [play,stop] = session ? [musicPlayer,lobbyPlayer] : [lobbyPlayer,musicPlayer];
+  stop.pause();
+  play.play().catch(() => {});
+}
+for (const type of ['pointerdown','keydown']) document.addEventListener(type,() => { if (!muted) enableSound(); },{ once:true });
+const musicSlider = $('music-volume');
+const storedMusic = settings.get('music');
+musicSlider.value = storedMusic === '' ? '30' : storedMusic;
+function updateMusic() {
+  $('music-level').value = musicSlider.value+'%';
+  if (musicBus) musicBus.gain.setTargetAtTime(muted || document.hidden ? 0 : Number(musicSlider.value)/320,audio.currentTime,.025);
+}
+updateMusic();
+musicSlider.addEventListener('input',() => {
+  enableSound();
+  settings.set('music',musicSlider.value);
+  updateMusic();
+});
+document.addEventListener('visibilitychange',updateMusic);
+for (const [index,item] of WEAPONS.entries()) $('shot-slot').add(new Option(item.name,String(index)));
+$('shot-file').addEventListener('change',async event => {
+  const index = Number($('shot-slot').value);
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 6000000) { status('audio-status','Вибери аудіо до 6 МБ.'); return; }
+  try {
+    enableSound();
+    shotClips.set(index,await audio.decodeAudioData(await file.arrayBuffer()));
+    shotSound(index,.10);
+    status('audio-status',WEAPONS[index].name+' · '+file.name+' · діє до оновлення сторінки.');
+  } catch { status('audio-status','Не вдалося прочитати звук. Спробуй WAV або MP3.'); }
+});
+// ---- Sounds the player imports from their own CS 1.6 folder, kept in IndexedDB on this computer only. ----
+const CS_SHOT = [null,'glock18-2.wav','usp1.wav','p228-1.wav','deagle-1.wav','elite_fire.wav','fiveseven-1.wav','m3-1.wav','xm1014-1.wav',
+  'mac10-1.wav','tmp-1.wav','mp5-1.wav','ump45-1.wav','p90-1.wav','galil-1.wav','famas-1.wav','ak47-1.wav','m4a1-1.wav','sg552-1.wav',
+  'aug-1.wav','scout_fire-1.wav','awp1.wav','g3sg1-1.wav','sg550-1.wav','m249-1.wav'];
+const CS_RELOAD = ['glock','usp','p228','deagle','elite','fiveseven','m3','xm1014','mac10','tmp','mp5','ump45','p90','galil','famas','ak47','m4a1','sg552','aug','scout','awp','g3sg1','sg550','m249']
+  .flatMap(n => [n+'_clipout.wav',n+'_clipin.wav',n+'_boltpull.wav',n+'_slideback.wav',n+'_sliderelease.wav',n+'_slidepull.wav']);
+const CS_WEAPONS = [];
+const CS_NAMED = new Set([...CS_SHOT.filter(Boolean),...CS_RELOAD,'knife_slash1.wav','knife_slash2.wav','knife_hit1.wav','knife_hit2.wav','knife_hit3.wav',
+  'knife_hit4.wav','knife_stab.wav','knife_hitwall1.wav','knife_deploy1.wav','flashbang-1.wav','flashbang-2.wav','sg_explode.wav','hegrenade-2.wav',
+  'grenade_hit1.wav','grenade_hit2.wav','grenade_hit3.wav','pinpull.wav','zoom.wav','dryfire_rifle.wav','dryfire_pistol.wav','c4_beep4.wav','c4_beep5.wav',
+  'c4_click.wav','pl_snow1.wav','pl_snow2.wav','pl_snow3.wav','pl_snow4.wav','pl_snow5.wav','pl_snow6.wav','bhit_helmet-1.wav','bhit_kevlar-1.wav',
+  'gunpickup2.wav','ammopickup2.wav','kevlar.wav','9mmclip1.wav','wpn_denyselect.wav','wpn_select.wav','go.wav','com_go.wav','fireinhole.wav',
+  'ct_fireinhole.wav','enemydown.wav','takepoint.wav','rounddraw.wav','bombpl.wav','bombdef.wav','die1.wav','die2.wav','die3.wav','death6.wav','headshot1.wav','headshot2.wav','headshot3.wav',
+  'bhit_flesh-1.wav','bhit_flesh-2.wav','bhit_flesh-3.wav','bombpl.wav','bombdef.wav','terwin.wav','ctwin.wav','rounddraw.wav',
+  'letsgo.wav','locknload.wav','moveout.wav','c4_beep1.wav','c4_beep2.wav','c4_beep3.wav','c4_plant.wav','c4_disarm.wav','c4_explode1.wav',
+  'headshot.wav','doublekill.wav','triplekill.wav','multikill.wav','megakill.wav','ultrakill.wav','monsterkill.wav','ludicrouskill.wav',
+  'killingspree.wav','rampage.wav','dominating.wav','unstoppable.wav','godlike.wav','wickedsick.wav','holyshit.wav','firstblood.wav',
+  'humiliation.wav','prepare.wav','hegrenade-1.wav','gamestartup.mp3',...CS_WEAPONS]);
+const library = new Map();
+function openStore() {
+  return new Promise((resolve,reject) => {
+    const request = indexedDB.open('frost-frag-sounds',1);
+    request.onupgradeneeded = () => request.result.createObjectStore('files');
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+async function storeFiles(entries, clear = false) {
+  try {
+    const db = await openStore();
+    await new Promise((resolve,reject) => {
+      const tx = db.transaction('files','readwrite');
+      const store = tx.objectStore('files');
+      if (clear) store.clear();
+      for (const [name,bytes] of entries) store.put(bytes,name);
+      tx.oncomplete = resolve; tx.onerror = () => reject(tx.error);
+    });
+  } catch { /* Sounds still work until the page reloads. */ }
+}
+async function loadStoredFiles() {
+  try {
+    const db = await openStore();
+    return await new Promise((resolve,reject) => {
+      const tx = db.transaction('files','readonly');
+      const store = tx.objectStore('files');
+      const out = [];
+      const cursor = store.openCursor();
+      cursor.onsuccess = () => { const c = cursor.result; if (!c) return resolve(out); out.push([c.key,c.value]); c.continue(); };
+      cursor.onerror = () => reject(cursor.error);
+    });
+  } catch { return []; }
+}
+async function useSoundFile(name, bytes) {
+  if (name === 'gamestartup.mp3') {
+    if (importedMusicUrl) URL.revokeObjectURL(importedMusicUrl);
+    importedMusicUrl = URL.createObjectURL(new Blob([bytes],{ type:'audio/mpeg' }));
+    if (lobbyPlayer && !lobbyTrack) { lobbyPlayer.src = importedMusicUrl; updateTrack(); }
+    return;
+  }
+  const clip = await audio.decodeAudioData(bytes.slice(0));
+  if (name === 'hegrenade-1.wav') customAudio = clip;
+  library.set(name,clip);
+}
+let storedLoaded = false;
+// Sounds the host copied into public/audio/cs are fetched for every player.
+async function loadServerSounds() {
+  try {
+    const list = await (await fetch(TG ? 'audio/cs/index.json' : '/api/sounds')).json();
+    if (list.lobby) { lobbyTrack = list.lobby; if (lobbyPlayer && !importedMusicUrl) { lobbyPlayer.src = lobbyTrack; updateTrack(); } }
+    const wanted = new Map();
+    for (const url of list.files || []) {
+      const name = url.split('/').pop().toLowerCase();
+      if (CS_NAMED.has(name) && !wanted.has(name)) wanted.set(name,url);
+    }
+    for (const [name,url] of wanted) {
+      fetch(url).then(r => r.ok ? r.arrayBuffer() : null).then(bytes => bytes && useSoundFile(name,bytes)).catch(() => {});
+    }
+    if (wanted.size) console.info(`Frost Frag: звуків CS з сервера — ${wanted.size}`);
+  } catch { /* Optional. */ }
+}
+// Gun, effect and CS sounds are fetched when a match starts, so the lobby stays light.
+let matchAudioLoaded = false;
+function loadMatchAudio() {
+  if (matchAudioLoaded || !audio) return;
+  matchAudioLoaded = true;
+  soundNames.forEach(loadClip);
+  loadFx();
+  loadServerSounds();
+}
+async function restoreSounds() {
+  if (storedLoaded || !audio) return;
+  storedLoaded = true;
+  for (const [name,bytes] of await loadStoredFiles()) { try { await useSoundFile(name,bytes); } catch { /* Skip broken files. */ } }
+}
+function playNamed(names, volume) {
+  if (!audio || muted || audio.state !== 'running') return false;
+  const found = names.filter(name => library.has(name));
+  if (!found.length) return false;
+  playClip(library.get(found[Math.floor(Math.random()*found.length)]),volume,6);
+  return true;
+}
+$('cs-files').addEventListener('change', async event => {
+  enableSound();
+  const picked = [];
+  for (const file of event.target.files) {
+    const name = file.name.toLowerCase();
+    if (!CS_NAMED.has(name) || file.size > 12000000) continue;
+    try {
+      const bytes = await file.arrayBuffer();
+      await useSoundFile(name,bytes);
+      picked.push([name,bytes]);
+    } catch { continue; }
+  }
+  await storeFiles(picked);
+  status('audio-status',picked.length ? `Підключено файлів: ${picked.length}. Гра запам’ятала їх у цьому браузері.` : 'У вибраній папці немає підтримуваних аудіофайлів CS 1.6.');
+});
+$('cs-clear').addEventListener('click', async () => {
+  await storeFiles([],true);
+  library.clear(); shotClips.clear(); customAudio = null;
+  if (importedMusicUrl) { URL.revokeObjectURL(importedMusicUrl); importedMusicUrl = null; if (lobbyPlayer) { lobbyPlayer.src = 'audio/shchedryk.ogg'; updateTrack(); } }
+  status('audio-status','Збережені звуки CS забуто.');
+});
+
+// ---- Recorded sound effects and voice lines (Meta Open Sound, CC BY 4.0; Kenney Voiceover, CC0). ----
+const FX_GROUPS = {
+  death_m:6, death_f:6, hurt_m:6, hurt_f:6, effort_m:2, effort_f:2, swoosh:6, shell:3, walk:5, run:5, land:2, punch:2, lever:2,
+};
+const FX_SINGLE = ['scream_m1','win','lose','levelup','mallet','crash','victory_mallet','glass','coin',
+  ...['round','go','ready','you_win','you_lose','game_over','objective_achieved','mission_failed','war_fire_in_the_hole','war_reloading',
+    'war_go_go_go','war_target_destroyed','hurry_up','final_round','time_over','congratulations','power_up','war_sniper',
+    '1','2','3','4','5','6','7','8','9','10'].map(n => 'v_'+n)];
+const fx = new Map();
+let fxLoading = false;
+// All effects live in one file (fx.ogg) with an index of offsets: one request instead of ninety.
+async function loadFx() {
+  if (fxLoading || !audio) return;
+  fxLoading = true;
+  try {
+    const [index,bytes] = await Promise.all([fetch('audio/fx.json').then(r => r.json()),fetch('audio/fx.ogg').then(r => r.arrayBuffer())]);
+    const sprite = await audio.decodeAudioData(bytes);
+    for (const [name,[offset,duration]] of Object.entries(index)) fx.set(name,{ sprite,offset,duration });
+  } catch { fxLoading = false; }
+}
+// Plays a recorded effect; position gives distance falloff and stereo panning relative to the camera.
+function sfx(group, volume, { rate = 1, at = null, delay = 0 } = {}) {
+  if (!audio || muted || audio.state !== 'running') return false;
+  const count = FX_GROUPS[group];
+  const name = count ? group+(1+Math.floor(Math.random()*count)) : group;
+  const clip = fx.get(name);
+  if (!clip) return false;
+  void FX_SINGLE;
+  let gainValue = volume, pan = 0;
+  if (at && session?.you) {
+    const me = session.predicted || session.you;
+    const dx = at[0]-me.x, dz = at[1]-me.z, dist = Math.hypot(dx,dz);
+    gainValue = volume/(1+dist*.11);
+    pan = Math.max(-1,Math.min(1,(dx*Math.cos(yaw)+dz*Math.sin(yaw))/Math.max(dist,1)*.8));
+    if (dist > 45) return true;
+  }
+  const src = audio.createBufferSource(), gain = audio.createGain();
+  src.buffer = clip.sprite;
+  src.playbackRate.value = rate*(0.96+Math.random()*.08);
+  gain.gain.value = Math.min(1.4,gainValue);
+  let node = src.connect(gain);
+  if (audio.createStereoPanner) { const p = audio.createStereoPanner(); p.pan.value = pan; node = node.connect(p); }
+  node.connect(effectsBus);
+  src.start(audio.currentTime+delay,clip.offset,clip.duration);
+  return true;
+}
+function voice(line, volume = .9, delay = 0) { return sfx('v_'+line,volume,{ delay }); }
+const voiceOf = id => HEROES[id]?.voice === 'f' ? 'f' : 'm';
+
+// ---- Announcer: imported quake-style files, or the browser's speech voice. ----
+const announcerField = $('announcer');
+announcerField.value = settings.get('announcer') || 'voice';
+announcerField.addEventListener('change',() => settings.set('announcer',announcerField.value));
+function say(text, files = [], volume = .16) {
+  if (playNamed(files,volume)) return;
+  if (announcerField.value !== 'voice' || muted || !window.speechSynthesis) return;
+  try {
+    speechSynthesis.cancel();
+    const line = new SpeechSynthesisUtterance(text);
+    const voices = speechSynthesis.getVoices();
+    line.voice = voices.find(v => /en[-_](US|GB)/i.test(v.lang) && /male|david|daniel|guy|george/i.test(v.name)) || voices.find(v => /^en/i.test(v.lang)) || null;
+    line.lang = 'en-US';
+    line.pitch = .55;
+    line.rate = .92;
+    line.volume = Math.min(1,Number(effectsSlider.value)/100*1.2);
+    speechSynthesis.speak(line);
+  } catch { /* Speech is optional. */ }
+}
+
+// Own death and hit sounds, used when no CS files are imported.
+function deathSound(volume, hero, at) {
+  if (playNamed(['die1.wav','die2.wav','die3.wav','death6.wav'],volume)) return;
+  if (sfx('death_'+voiceOf(hero),volume*5,{ at })) return;
+  if (!audio || audio.state !== 'running' || muted) return;
+  tone(240,70,.42,volume*.9,'sawtooth');
+  tone(180,55,.5,volume*.6,'triangle',.05);
+}
+function headshotSound(volume, helmet) {
+  if (helmet && playNamed(['bhit_helmet-1.wav'],volume)) return;
+  if (playNamed(['headshot1.wav','headshot2.wav','headshot3.wav'],volume)) return;
+  tone(1250,1900,.06,volume*.7,'square'); tone(420,90,.12,volume*.6,'triangle',.03);
+}
+
+let pointerDown = false;
+let dragAim = false;
+let freeAim = false;
+let fireTap = false;
+let jumpTap = false;
+let reloadTap = false;
+let lastWeapon = 0;
+let weapon = 0;
+let grenadeType = 0;
+let clock = 0;
+let prev = 0;
+let prevScenery = 0;
+let yaw = 0;
+let pitch = 0;
+let kickAt = -10;
+let hitAt = -10;
+let hurtAt = -10;
+let viewKick = 0;
+let eyeLevel = 1.6;
+let landDip = 0;
+let quality = settings.get('quality') || 'high';
+let thirdPerson = false;
+let tossAt = -10;
+let switchAt = -10;
+let lastBeep = 0;
+let scoped = 0;
+
+function status(id, text = '') {
+  const element = $(id);
+  element.textContent = text;
+  element.hidden = !text;
+}
+
+function display(id, value) {
+  const element = $(id);
+  const text = String(value);
+  if (element.textContent !== text) element.textContent = text;
+}
+
+function setTab(next, focus = false) {
+  action = next;
+  const create = next === 'create';
+  for (const [index,tab] of tabs.entries()) {
+    const active = modes[index] === next;
+    tab.classList.toggle('active',active);
+    tab.setAttribute('aria-selected',active);
+    tab.tabIndex = active ? 0 : -1;
+    if (active && focus) tab.focus();
+  }
+  $('code-field').hidden = next !== 'join';
+  codeField.disabled = next !== 'join';
+  document.querySelector('.arenas').hidden = next === 'join';
+  document.querySelector('.hero-map').hidden = next === 'join';
+  $('mode-capacity').textContent = next === 'practice' ? 'Ти та 6 ботів' : 'До 20 гравців';
+  $('room-settings').hidden = next === 'join';
+  ruleFields.forEach(field => { field.disabled = next === 'join'; });
+  $('until-row').hidden = !create;
+  document.querySelector('.until-row').hidden = !create;
+  if (next === 'practice' && !$('room-bots').dataset.touched) $('room-bots').value = '6';
+  if (create && !$('room-bots').dataset.touched) $('room-bots').value = '0';
+  refreshRules();
+  $('room-form').setAttribute('aria-labelledby',next+'-tab');
+  roomButton.firstElementChild.textContent = create ? 'Створити й грати' : next === 'practice' ? 'Почати тренування' : 'Приєднатися';
+  status('form-status');
+}
+
+function selectedRules() {
+  const [minutes,frags,until,bots,skill,mode,rounds] = ruleFields;
+  let closes = 0;
+  if (until.value && action === 'create') {
+    const [hours,mins] = until.value.split(':').map(Number);
+    const date = new Date();
+    date.setHours(hours,mins,0,0);
+    if (date.getTime() <= Date.now()) date.setDate(date.getDate()+1);
+    closes = date.getTime();
+  }
+  return { minutes:minutes.valueAsNumber,frags:frags.valueAsNumber,closes,bots:bots.valueAsNumber,skill:Number(skill.value),
+    mode:mode.value,rounds:rounds.valueAsNumber };
+}
+
+function shortRules(rules, includeEnd = true) {
+  const localHour = rules.closes ? new Date(rules.closes).toLocaleTimeString('uk-UA',{ hour:'2-digit',minute:'2-digit' }) : '';
+  const bots = rules.bots ? ` · ботів ${rules.bots}` : '';
+  const goal = rules.mode === 'bomb' ? `Бомба · до ${rules.rounds} перемог` : `${rules.minutes} хв · ${rules.frags} фрагів`;
+  return `${goal}${bots}${includeEnd && localHour ? ` · до ${localHour}` : ''}`;
+}
+
+function refreshRules() {
+  const { rules } = roomRules(selectedRules());
+  if (!rules) return;
+  $('settings-preview').textContent = shortRules(rules);
+  $('round-summary').textContent = rules.mode === 'bomb' ? `Закладка бомби · до ${rules.rounds} перемог` : `${rules.minutes} хв або ${rules.frags} фрагів`;
+  syncMode(rules.mode);
+  if (action === 'practice') $('mode-capacity').textContent = rules.bots ? `Ти та ${rules.bots} ${rules.bots === 1 ? 'бот' : rules.bots < 5 ? 'боти' : 'ботів'}` : 'Тільки ти';
+}
+function syncMode(mode) {
+  const bomb = mode === 'bomb';
+  for (const el of document.querySelectorAll('.dm-only')) el.hidden = bomb;
+  for (const el of document.querySelectorAll('.bomb-only')) el.hidden = !bomb;
+  for (const card of document.querySelectorAll('.arena')) card.classList.toggle('unavailable',bomb && !MAPS[card.dataset.map].sites);
+  if (bomb && !MAPS[map].sites) selectMap('yarmarok');
+}
+for (const field of ruleFields) field.addEventListener('input',() => {
+  if (field.id === 'room-bots') field.dataset.touched = '1';
+  refreshRules();
+});
+
+tabs.forEach((tab,index) => {
+  tab.addEventListener('click', () => setTab(modes[index]));
+  tab.addEventListener('keydown', event => {
+    if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
+    event.preventDefault();
+    const target = event.key === 'Home' ? 0 : event.key === 'End' ? modes.length-1 :
+      (index + (event.key === 'ArrowRight' ? 1 : -1) + modes.length) % modes.length;
+    setTab(modes[target],true);
+  });
+});
+
+function selectMap(id) {
+  map = id;
+  $('hero-name').textContent = MAPS[map].title;
+  for (const item of document.querySelectorAll('.arena')) {
+    item.classList.toggle('selected',item.dataset.map === id);
+    item.setAttribute('aria-pressed',item.dataset.map === id);
+  }
+}
+for (const card of document.querySelectorAll('.arena')) {
+  card.addEventListener('click', () => {
+    if ($('game-mode').value === 'bomb' && !MAPS[card.dataset.map].sites) {
+      $('game-mode').value = 'dm';
+      refreshRules();
+    }
+    selectMap(card.dataset.map);
+  });
+}
+
+function portrait(preview, id) {
+  const item = HEROES[id];
+  const src = id === 'custom' ? avatar : item.image;
+  preview.style.setProperty('--hero-accent',item.accent);
+  if (!src) { preview.textContent = '❄'; return; }
+  const picture = new Image();
+  picture.src = src;
+  picture.alt = '';
+  if (item.preview) {
+    const [left,top,w] = item.preview;
+    picture.className = 'hero-crop';
+    picture.style.width = `${item.dimensions[0]/w*100}%`;
+    picture.style.left = `${-left/w*100}%`;
+    picture.style.top = `${-top/w*100}%`;
+  }
+  preview.replaceChildren(picture);
+}
+
+const choices = Object.entries(HEROES).map(([id,item]) => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'hero-choice';
+  button.style.setProperty('--hero-accent',item.accent);
+  const picture = document.createElement('span');
+  picture.className = 'hero-picture';
+  picture.setAttribute('aria-hidden','true');
+  const text = document.createElement('span');
+  text.className = 'hero-choice-name';
+  const title = document.createElement('strong');
+  title.textContent = item.name;
+  const detail = document.createElement('small');
+  detail.textContent = item.detail;
+  text.append(title,detail);
+  const check = document.createElement('span');
+  check.className = 'hero-choice-check';
+  check.textContent = '✓';
+  check.setAttribute('aria-hidden','true');
+  button.append(picture,text,check);
+  button.addEventListener('click',() => chooseHero(id));
+  $('hero-choices').append(button);
+  portrait(picture,id);
+  return { id,button,picture };
+});
+
+const quickHeroes = modelHeroes.map(id => {
+  const button = document.createElement('button');
+  button.type = 'button';
+  const picture = document.createElement('span');
+  picture.className = 'hero-picture';
+  picture.setAttribute('aria-hidden','true');
+  portrait(picture,id);
+  button.append(picture,HEROES[id].name);
+  button.addEventListener('click',() => {
+    chooseHero(id);
+    $('hero-picker').click();
+  });
+  $('quick-heroes').append(button);
+  return {id,button};
+});
+
+function chooseHero(id) {
+  for (const entry of quickHeroes) entry.button.setAttribute('aria-pressed',entry.id === id);
+  hero = playerHero(id,Boolean(avatar));
+  settings.set('hero',hero);
+  const item = HEROES[hero];
+  display('picked-hero',item.name);
+  display('hero-stage-name',item.name);
+  $('nick').placeholder = hero === 'custom' ? HEROES.snow.name : item.name;
+  portrait($('avatar-preview'),hero);
+  portrait($('hero-stage-fallback'),hero);
+  for (const choice of choices) {
+    choice.button.hidden = choice.id === 'custom' && !avatar;
+    choice.button.setAttribute('aria-pressed',choice.id === hero);
+    if (choice.id === 'custom' && avatar) portrait(choice.picture,'custom');
+  }
+}
+
+$('nick').value = settings.get('name');
+if (TG) {
+  document.documentElement.classList.add('telegram');
+  try {
+    TG.ready();
+    TG.expand();
+    TG.disableVerticalSwipes?.();
+    TG.setHeaderColor?.('#0a141f');
+    TG.setBackgroundColor?.('#0a141f');
+    if (['tdesktop','macos','weba','webk'].includes(TG.platform)) TG.requestFullscreen?.();
+  } catch { /* Older Telegram apps lack some of these. */ }
+  const user = TG.initDataUnsafe?.user;
+  if (!$('nick').value && user) $('nick').value = [user.first_name,user.last_name].filter(Boolean).join(' ').slice(0,24);
+}
+// Telegram Serverless endpoints: the shared leaderboard.
+function tgCall(name,input = {}) {
+  return new Promise((resolve,reject) => {
+    if (!TG?.Serverless?.call) return reject(Error('offline'));
+    TG.Serverless.call(name,input,(error,value) => error ? reject(error) : resolve(value));
+  });
+}
+async function showLeaders() {
+  const box = $('leaders');
+  if (!TG?.Serverless?.call || !box) return;
+  try {
+    const { top = [],you } = await tgCall('top');
+    const rows = top.map((p,i) => {
+      const row = document.createElement('li');
+      if (you && p.id === you.id) row.className = 'you';
+      row.innerHTML = '<b></b><span></span><em></em>';
+      row.children[0].textContent = i+1;
+      row.children[1].textContent = p.name;
+      row.children[2].textContent = `${p.kills} фр. · ${p.deaths} см. · рекорд ${p.best}`;
+      return row;
+    });
+    if (!rows.length) { const empty = document.createElement('li'); empty.className = 'empty'; empty.textContent = 'Ще ніхто не грав. Будь першим!'; rows.push(empty); }
+    $('leaders-list').replaceChildren(...rows);
+    box.hidden = false;
+  } catch { box.hidden = true; } // No Telegram Serverless on this hosting.
+}
+function reportMatch(current) {
+  const you = current?.you;
+  if (!TG || !you || current.reported || (you.k|0)+(you.d|0) === 0) return;
+  current.reported = true;
+  tgCall('report',{ kills:you.k|0,deaths:you.d|0,hero:current.hero || hero,name:playerName(),map:current.map })
+    .then(showLeaders).catch(() => {});
+}
+chooseHero(hero);
+$('hero-picker').addEventListener('click',() => {
+  heroDialog.showModal();
+  status('hero-status');
+  try {
+    heroPreview ||= new Renderer($('hero-inspect'));
+    $('hero-inspect').hidden = false;
+    $('hero-stage-fallback').hidden = true;
+  } catch { /* Portraits remain selectable if WebGL is unavailable. */ }
+});
+
+$('avatar').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 8_000_000 || (file.type && file.type !== 'image/png') || !file.name.toLowerCase().endsWith('.png')) {
+    status('hero-status','Вибери PNG розміром до 8 МБ.');
+    return;
+  }
+  try {
+    const bitmap = await createImageBitmap(file);
+    const face = document.createElement('canvas');
+    face.width = face.height = 128;
+    const scale = 128 / Math.max(bitmap.width,bitmap.height);
+    const w = bitmap.width*scale, h = bitmap.height*scale;
+    face.getContext('2d').drawImage(bitmap,(128-w)/2,(128-h)/2,w,h);
+    bitmap.close();
+    avatar = face.toDataURL('image/png');
+    settings.set('avatar',avatar);
+    chooseHero('custom');
+    status('hero-status');
+  } catch { status('hero-status','Не вдалося відкрити цей PNG.'); }
+});
+
+const joined = new URLSearchParams(location.search).get('room') || (ROOMS ? TG?.initDataUnsafe?.start_param : '');
+if (joined && /^[A-Z2-9]{5}$/i.test(joined)) {
+  setTab('join');
+  codeField.value = joined.toUpperCase();
+  status('form-status',`Тебе запросили в кімнату ${codeField.value}. Обери героя й натисни «Приєднатися».`);
+  $('form-status').classList.add('invite-note');
+}
+if (!ROOMS) {
+  // Telegram build without a game server: only matches with bots.
+  $('create-tab').hidden = $('join-tab').hidden = true;
+  setTab('practice');
+}
+showLeaders();
+codeField.addEventListener('input', () => { codeField.value = codeField.value.toUpperCase().replace(/[^A-Z2-9]/g,''); });
+
+function enableSound() {
+  if (!audio && window.AudioContext) audio = new AudioContext();
+  if (audio && !musicBus) {
+    effectsBus = audio.createGain();
+    effectsBus.connect(audio.destination);
+    updateEffects();
+    restoreSounds();
+    if (session) loadMatchAudio();
+    musicBus = audio.createGain();
+    musicBus.connect(audio.destination);
+
+    updateMusic();
+  }
+  audio?.resume().catch(() => {});
+  if (musicBus) startMusic();
+}
+
+function displaySound() {
+  $('sound-icon').textContent = muted ? '◖×' : '◖))';
+  $('sound').setAttribute('aria-label',muted ? 'Увімкнути звук' : 'Вимкнути звук');
+  $('sound').setAttribute('aria-pressed',muted);
+}
+displaySound();
+$('sound').addEventListener('click', () => {
+  muted = !muted;
+  settings.set('muted',muted ? '1' : '0');
+  displaySound();
+  updateEffects();
+  updateMusic();
+  if (!muted) { enableSound(); tone(330,560,.12,.035,'sine'); }
+});
+
+function tone(start, end, duration, volume, kind, offset = 0) {
+  if (!audio || audio.state !== 'running' || muted) return;
+  const at = audio.currentTime+offset;
+  const osc = audio.createOscillator();
+  const gain = audio.createGain();
+  osc.type = kind;
+  osc.frequency.setValueAtTime(start,at);
+  osc.frequency.exponentialRampToValueAtTime(end,at+duration);
+  gain.gain.setValueAtTime(volume,at);
+  gain.gain.exponentialRampToValueAtTime(.0001,at+duration);
+  osc.connect(gain).connect(effectsBus);
+  osc.start(at);
+  osc.stop(at+duration);
+}
+
+const shotProfiles = [[175,.11,2100],[122,.22,1200],[245,.085,3500],[135,.18,2700],[155,.13,1700]];
+// Bundled samples stand in for guns without their own CS file; the rate changes the character.
+const SHOT_FALLBACK = [null,['carol',1.35],['carol',1.2],['carol',1.25],['carol',1],['carol',1.3],['carol',1.3],['snowgun',1],['snowgun',1.12],
+  ['lights',1.3],['lights',1.4],['lights',1.25],['lights',1.15],['lights',1.35],['citrus',.95],['citrus',1.08],['citrus',1],['citrus',1.12],
+  ['citrus',1.05],['citrus',1.1],['ice',1.2],['ice',1],['ice',1.1],['ice',1.12],['lights',1]];
+function shotSound(index,volume) {
+  if (!audio || muted || audio.state !== 'running') return;
+  if (shotClips.has(index)) return playClip(shotClips.get(index),volume,3);
+  if (CS_SHOT[index] && library.has(CS_SHOT[index])) return playClip(library.get(CS_SHOT[index]),volume,3);
+  const fallback = SHOT_FALLBACK[index];
+  if (fallback && bundledClips.get(fallback[0])) return playClip(bundledClips.get(fallback[0]),volume*(index <= 6 ? .8 : 1),3,fallback[1]);
+  if (!fallback) return;
+  const shotProfiles = [[175,.11,2100],[122,.22,1200],[245,.085,3500],[135,.18,2700],[155,.13,1700]];
+  const [low,duration,cutoff] = shotProfiles[{ pistol:2, shotgun:1, smg:4, rifle:0, sniper:3, mg:4 }[WEAPONS[index].cls] ?? 0];
+  const src = audio.createBufferSource(), gain = audio.createGain();
+  if (!noiseBuffer) {
+    noiseBuffer = audio.createBuffer(1,Math.ceil(audio.sampleRate*.3),audio.sampleRate);
+    const samples = noiseBuffer.getChannelData(0);
+    for (let i=0;i<samples.length;i++) samples[i] = Math.random()*2-1;
+  }
+  const at = audio.currentTime, filter = audio.createBiquadFilter();
+  filter.type = 'lowpass';
+  filter.frequency.setValueAtTime(cutoff,at);
+  filter.frequency.exponentialRampToValueAtTime(420,at+duration);
+  gain.gain.setValueAtTime(volume*1.8,at);
+  gain.gain.exponentialRampToValueAtTime(.0001,at+duration);
+  src.buffer = noiseBuffer;
+  src.connect(filter).connect(gain).connect(effectsBus);
+  src.start(at,Math.random()*.05,duration);
+  tone(low,44,duration,volume*.75,'triangle');
+}
+function fireworks(volume) {
+  if (!audio || audio.state !== 'running' || muted) return;
+  if (customAudio) {
+    const src = audio.createBufferSource();
+    const gain = audio.createGain();
+    gain.gain.value = Math.min(.65,volume*4);
+    src.buffer = customAudio;
+    src.connect(gain).connect(effectsBus);
+    src.start();
+    src.stop(audio.currentTime+Math.min(6,customAudio.duration));
+    return;
+  }
+  tone(104,32,.29,volume,'triangle');
+  for (let i=0;i<5;i++) tone(700+i*192,280+i*98,.17,volume*.25,'triangle',.039*i);
+}
+
+function showHelp() { help.showModal(); }
+$('controls').addEventListener('click',showHelp);
+$('match-controls').addEventListener('click',showHelp);
+$('grenade-audio').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) return;
+  if (file.size > 6_000_000) { status('audio-status','Вибери аудіо розміром до 6 МБ.'); return; }
+  try {
+    enableSound();
+    customAudio = await audio.decodeAudioData(await file.arrayBuffer());
+    status('audio-status',`Завантажено: ${file.name}. Звук діє до оновлення сторінки.`);
+    fireworks(.11);
+  } catch { status('audio-status','Браузеру не вдалося відкрити це аудіо. Спробуй MP3 або WAV.'); }
+});
+
+function playerName() {
+  const input = $('nick').value.trim().slice(0,24);
+  settings.set('name',input);
+  return input || HEROES[hero === 'custom' ? 'snow' : hero].name;
+}
+
+function verifyDesktop() {
+  renderer ||= new Renderer(canvas,quality);
+}
+const qualityField = $('quality');
+qualityField.value = quality;
+qualityField.addEventListener('change',() => {
+  quality = qualityField.value;
+  settings.set('quality',quality);
+  for (const r of [renderer,heroPreview]) r?.setQuality(quality);
+  scene?.setQuality(quality === 'low' ? 'low' : 'scenery');
+});
+
+function practice() {
+  try {
+    verifyDesktop();
+    enableSound();
+    const { rules,error } = roomRules({ ...selectedRules(),closes:0 });
+    if (error) throw Error(error);
+    const arena = rules.mode === 'bomb' && !MAPS[map].sites ? 'yarmarok' : map;
+    const simulation = new Match(arena,rules.bots,rules);
+    simulation.add('local',playerName(),Boolean(avatar),false,hero);
+    start({ id:'local', map:arena, hero, simulation, rules });
+    receive(simulation.snapshot());
+  } catch (error) { status('form-status',error.message); }
+}
+
+$('room-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  status('form-status');
+  $('form-status').classList.remove('invite-note');
+  if (action === 'practice') return practice();
+  if (action === 'join' && codeField.value.length !== 5) {
+    status('form-status','Введи п’ять символів із запрошення друга.');
+    codeField.focus();
+    return;
+  }
+  try {
+    const configuration = action === 'create' ? roomRules(selectedRules()) : {};
+    if (configuration.error) throw Error(configuration.error);
+    verifyDesktop();
+    enableSound();
+    roomButton.disabled = true;
+    tabs.forEach(tab => { tab.disabled = true; });
+    const response = await fetch(API+'/api/room',{ method:'POST',headers:{ 'Content-Type':'application/json' },
+      body:JSON.stringify({ action,code:codeField.value,map,name:playerName(),hero,avatar:hero === 'custom' ? avatar : undefined,rules:configuration.rules }),signal:AbortSignal.timeout(9000) });
+    const data = await response.json();
+    if (!response.ok) throw Error(data.error || 'Не вдалося підключитися.');
+    start(data);
+    const current = session;
+    const stream = new EventSource(`${API}/api/state?room=${data.room}&key=${data.token}`);
+    current.stream = stream;
+    stream.onmessage = event => { if (session === current) receive(JSON.parse(event.data)); };
+    stream.onerror = () => {
+      if (session !== current) return;
+      if (stream.readyState === EventSource.CLOSED) exit('З’єднання закрилось. Спробуй увійти знову.');
+      else if (current.lastFrame + 3 < clock) showPause('Відновлюємо з’єднання…');
+    };
+    current.tick = setInterval(() => sendInput(current),40);
+  } catch (error) {
+    const text = error.name === 'TimeoutError' || error instanceof TypeError ? 'Сервер гри не відповідає. Перевір адресу кімнати.' : error.message;
+    status('form-status',text);
+  } finally {
+    roomButton.disabled = false;
+    tabs.forEach(tab => { tab.disabled = false; });
+  }
+});
+
+function roundOrder(snapshot) {
+  return [...snapshot.p].sort((a,b) => b.k-a.k || a.d-b.d || a.n.localeCompare(b.n,'uk'));
+}
+
+function start(data) {
+  session = { ...data, rules:data.rules || DEFAULT_RULES, seq:0, lastFrame:clock, lastEvent:0, effects:[], visuals:new Map(), accumulator:0 };
+  TG?.enableClosingConfirmation?.();
+  home.hidden = $('header').hidden = true;
+  game.hidden = false;
+  $('match-map').textContent = MAPS[data.map].title;
+  $('invite').hidden = !data.room;
+  $('invite-code').textContent = data.room || '';
+  $('invite-url').textContent = data.room ? gameAddress() : '';
+  status('match-rules', shortRules(session.rules));
+  status('match-hero',`Герой · ${HEROES[data.hero || hero].name}`);
+  $('resume').hidden = false;
+  $('resume').disabled = !data.simulation;
+  $('pause-shop').disabled = !data.simulation;
+  $('pause-stats').hidden = true;
+  status('copy-status');
+  status('cash-change');
+  status('combat-note');
+  weapon = grenadeType = 0; lastWeapon = KNIFE; scoped = 0;
+  presses.fill(0);
+  kickAt = hitAt = hurtAt = -10;
+  showPause(data.room ? 'Підключаємося до кімнати…' : 'Натисни «Грати», щоб захопити курсор.');
+  viewKick = landDip = 0;
+  eyeLevel = 1.6;
+  thirdPerson = false;
+  loadMatchAudio();
+  preloadHeroes();
+  setTimeout(() => { if (session && !session.state?.closed) combatNote(`${HEROES[data.hero || hero]?.name || 'Твій герой'} · натисни V, щоб побачити себе`); },1200);
+  updateTrack();
+  if (data.simulation) $('resume').focus();
+}
+
+function showPause(text) {
+  if (!session) return;
+  $('resume-hint').hidden = true;
+  freeAim = false;
+  dragAim = false;
+  $('fallback-keys').hidden = true;
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  keys.clear();
+  pointerDown = fireTap = jumpTap = reloadTap = false;
+  $('score').hidden = true;
+  const finished = session.state?.closed;
+  $('pause-title').textContent = finished ? 'Гру завершено' : session.simulation ? 'Тренування' : 'Кімната друзів';
+  $('pause-desc').textContent = text || (finished ? 'Сплив час, заданий у налаштуваннях кімнати.' : session.simulation ? 'Зіграй deathmatch з героями RSOC.' : 'Надішли друзям посилання та код. У лобі вони обирають «За кодом».');
+  pause.hidden = false;
+}
+
+function gameAddress() {
+  // In Telegram, invite with a t.me link that opens the Mini App straight into the room.
+  if (TG && window.FROST_INVITE && session?.room) return `${String(window.FROST_INVITE).replace(/\/+$/,'')}?startapp=${session.room}`;
+  const url = new URL(location.href);
+  if (['localhost','127.0.0.1','[::1]'].includes(url.hostname) && session.lan) url.hostname = session.lan;
+  url.search = session?.room ? `?room=${session.room}` : '';
+  url.hash = '';
+  return url.href;
+}
+
+async function copyInvite(value,message) {
+  if (!session?.room) return;
+  try {
+    if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(value);
+    else {
+      const field = document.createElement('textarea');
+      field.value = value;
+      field.style.position = 'fixed';
+      field.style.left = '-9999px';
+      document.body.append(field);
+      field.select();
+      const copied = document.execCommand('copy');
+      field.remove();
+      if (!copied) throw Error();
+    }
+    status('copy-status',message);
+  } catch { status('copy-status',value); }
+}
+$('copy').addEventListener('click',() => copyInvite(gameAddress(),'Запрошення скопійовано. Другу достатньо відкрити посилання й натиснути «Приєднатися».'));
+$('copy-code').addEventListener('click',() => copyInvite(session?.room,'Код скопійовано.'));
+
+function endpoint(current, name) { return `${API}/api/${name}?room=${current.room}`; }
+
+function disconnect(current, keepalive = false) {
+  clearInterval(current.tick);
+  current.stream?.close();
+  if (current.room) fetch(endpoint(current,'leave'),{ method:'POST',headers:{ Authorization:`Bearer ${current.token}` },keepalive }).catch(() => {});
+}
+
+function exit(message = '', keepalive = false) {
+  if (!session) return;
+  reportMatch(session);
+  TG?.disableClosingConfirmation?.();
+  disconnect(session, keepalive);
+  session = null;
+  if (shop.open) shop.close();
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+  keys.clear();
+  pointerDown = false;
+  game.hidden = true;
+  home.hidden = $('header').hidden = false;
+  updateTrack();
+  status('form-status',message);
+  $('room-button').focus({ preventScroll:true });
+}
+
+$('leave').addEventListener('click', () => exit());
+window.addEventListener('pagehide', () => { if (session) exit('',true); });
+
+function activateFallback() {
+  if (!session || session.state?.closed || document.pointerLockElement === canvas) return;
+  freeAim = true;
+  pause.hidden = true;
+  $('fallback-keys').hidden = false;
+  canvas.focus();
+}
+
+async function enterArena() {
+  if (!session || !session.you || session.state?.closed) return;
+  const current = session;
+  current.quietLock = false;
+  enableSound();
+  if (current.fallback || typeof canvas.requestPointerLock !== 'function') { activateFallback(); return; }
+  try { await canvas.requestPointerLock(); }
+  catch {
+    if (session === current) { current.fallback = true; activateFallback(); }
+  }
+}
+$('resume').addEventListener('click',enterArena);
+
+document.addEventListener('pointerlockchange', () => {
+  if (!session) return;
+  if (document.pointerLockElement === canvas) {
+    freeAim = false;
+    $('fallback-keys').hidden = true;
+    pause.hidden = true;
+    $('resume-hint').hidden = true;
+  } else if (shop.open && !shop.matches(':modal')) {
+    // Esc released the mouse while shopping: close the shop, no pause menu.
+    shop.close();
+  } else if (!freeAim && $('resume-hint').hidden) showPause();
+});
+document.addEventListener('pointerlockerror', () => {
+  if (!session) return;
+  if (session.quietLock) { session.quietLock = false; return; }
+  session.fallback = true;
+  activateFallback();
+});
+window.addEventListener('blur', () => {
+  pointerDown = fireTap = jumpTap = reloadTap = dragAim = false;
+  keys.clear();
+  if (session) $('score').hidden = true;
+});
+const engaged = () => !shop.open && !session?.state?.closed && (freeAim || document.pointerLockElement === canvas);
+function aim(dx, dy) {
+  if (scoped) { const z = WEAPONS[session?.you?.w]?.scope?.[scoped-1] || 1; dx *= z/1.25; dy *= z/1.25; }
+  yaw = (yaw+dx)%(Math.PI*2);
+  pitch = Math.max(-1.38,Math.min(1.38,pitch+dy));
+}
+document.addEventListener('mousemove', event => {
+  if (shop.open && document.pointerLockElement === canvas) { moveShopCursor(event.movementX,event.movementY); return; }
+  if (document.pointerLockElement === canvas || (freeAim && dragAim)) aim(event.movementX*.00235,-event.movementY*.00235);
+});
+canvas.addEventListener('mousedown', event => {
+  if (shop.open && document.pointerLockElement === canvas) {
+    event.preventDefault();
+    if (event.button !== 0) return;
+    const el = document.elementFromPoint(shopCursor.x,shopCursor.y);
+    if (el && shop.contains(el)) el.click(); else shop.close();
+    return;
+  }
+  if (session && !engaged() && pause.hidden && !shop.open && !session.state?.closed) {
+    event.preventDefault();
+    enterArena();
+    return;
+  }
+  if (session?.you?.hp <= 0 && event.button === 0) session.spectate = (session.spectate || 0) + 1;
+  if (!engaged()) return;
+  event.preventDefault();
+  if (event.button === 0) {
+    pointerDown = fireTap = true; presses[0]++;
+    if (weapon === GRENADE_HAND && session.you?.stock[grenadeType] && clock-tossAt > .6) {
+      tossAt = clock;
+      sfx('effort_'+voiceOf(session.you.hero),.5);
+      if (!playNamed(['pinpull.wav'],.1) && Math.random() < .6) voice('war_fire_in_the_hole',.6,.1);
+    }
+  }
+  if (event.button === 2) {
+    const levels = WEAPONS[session?.you?.w]?.scope;
+    if (document.pointerLockElement === canvas && levels) {
+      scoped = (scoped+1) % (levels.length+1);
+      if (!playNamed(['zoom.wav'],.1)) tone(1800,1400,.04,.02,'square');
+    } else dragAim = true;
+  }
+});
+window.addEventListener('mouseup', event => {
+  if (event.button === 0) pointerDown = false;
+  if (event.button === 2) dragAim = false;
+});
+canvas.addEventListener('contextmenu', event => event.preventDefault());
+document.addEventListener('keydown', event => {
+  if (session && shop.open) { shopKey(event); return; }
+  if (session && event.code === 'Escape' && !$('resume-hint').hidden && !shop.open) { showPause(); return; }
+  if (!session || !engaged()) return;
+  if (freeAim && event.code === 'Escape') { event.preventDefault(); showPause(); return; }
+  if (!$('score').hidden && (event.code === 'PageUp' || event.code === 'PageDown')) {
+    event.preventDefault();
+    $('score').scrollTop += event.code === 'PageDown' ? 160 : -160;
+    return;
+  }
+  if (!motionCodes.has(event.code)) return;
+  event.preventDefault();
+  keys.add(event.code);
+  if (event.code === 'Tab') { $('score').hidden = false; updateScore(); }
+  if (event.repeat) return;
+  const you = session.you;
+  const select = index => {
+    if (index === weapon && index !== GRENADE_HAND) return;
+    if (index !== weapon) lastWeapon = weapon;
+    weapon = index;
+    if (!playNamed(['wpn_select.wav'],.08)) tone(900,1100,.03,.012,'square');
+  };
+  if (/^Digit[1-5]$/.test(event.code) && you) {
+    const n = Number(event.code.at(-1));
+    if (n === 4 && weapon === GRENADE_HAND) {
+      // Pressing 4 again cycles through the grenades you carry.
+      for (let i=1;i<=GRENADES.length;i++) { const next = (grenadeType+i)%GRENADES.length; if (you.stock[next]) { grenadeType = next; break; } }
+      combatNote(GRENADES[grenadeType].name);
+    } else if (n === 5) {
+      combatNote(you.team === 'T' ? 'Бомба: утримуй E на точці A або B' : 'Розмінування: утримуй E біля бомби');
+    } else {
+      const index = slotWeapon(you,n);
+      if (index >= 0 && has(you,index)) {
+        if (index === GRENADE_HAND && !you.stock[grenadeType]) grenadeType = you.stock.findIndex(Boolean);
+        select(index);
+        if (index === GRENADE_HAND) combatNote(GRENADES[grenadeType].name);
+      } else denySound();
+    }
+  }
+  if (event.code === 'KeyQ' && you && has(you,lastWeapon)) select(lastWeapon);
+  if (event.code === 'KeyB') showShop();
+  if (event.code === 'KeyG') {
+    if (weapon === KNIFE || weapon === GRENADE_HAND) denySound();
+    else presses[3]++;
+  }
+  if (event.code === 'Space') { jumpTap = true; presses[1]++; }
+  if (event.code === 'KeyR') { reloadTap = true; presses[2]++; }
+});
+document.addEventListener('keyup', event => {
+  keys.delete(event.code);
+  if (event.code === 'Tab' && session) $('score').hidden = true;
+});
+window.addEventListener('wheel', event => {
+  if ($('score').hidden || !engaged()) return;
+  event.preventDefault();
+  $('score').scrollTop += event.deltaY;
+}, { passive:false });
+
+function controls(consume = false) {
+  const active = engaged();
+  const has = key => active && keys.has(key);
+  const input = { yaw,pitch,weapon,grenadeType,presses,
+    forward:Number(has('KeyW'))-Number(has('KeyS')),side:Number(has('KeyD'))-Number(has('KeyA')),
+    jump:active&&(jumpTap||has('Space')),walk:has('ShiftLeft')||has('ShiftRight'),crouch:has('KeyC'),use:has('KeyE'),scope:scoped,
+    reload:active&&(reloadTap||has('KeyR')),fire:active&&(fireTap||pointerDown) };
+  if (consume) fireTap = jumpTap = reloadTap = false;
+  return input;
+}
+
+// ---- HUD slots: 1 primary, 2 pistol, 3 knife, 4 grenades. ----
+const slotRows = [1,2,3,4].map(n => {
+  const row = document.createElement('li');
+  row.className = 'weapon-slot';
+  const key = document.createElement('kbd');
+  key.textContent = n;
+  const name = document.createElement('span');
+  name.className = 'slot-name';
+  row.append(key,name);
+  $('weapon-slots').append(row);
+  return { row,name };
+});
+const slotWeapon = (you, n) => n === 1 ? you.pri : n === 2 ? you.sec : n === 3 ? KNIFE : you.stock.some(Boolean) ? GRENADE_HAND : -1;
+const has = (you, index) => index === KNIFE || (index === GRENADE_HAND ? you.stock.some(Boolean) : index === you.pri || index === you.sec);
+
+function denySound() {
+  if (playNamed(['wpn_denyselect.wav'],.15)) return;
+  tone(240,180,.09,.04,'square'); tone(200,150,.09,.03,'square',.07);
+}
+
+// ---- Buy menu modelled on CS 1.6: a digit opens a category, a second digit buys, 0 goes back. ----
+let buyCategory = -1;
+function shopMessage(text = '',success = false) {
+  $('shop-status').classList.toggle('success',success);
+  status('shop-status',text);
+}
+function itemInfo(entry) {
+  if (typeof entry === 'number') {
+    const w = WEAPONS[entry];
+    return { name:w.name, price:w.price, team:w.team, detail:w.detail, weapon:w };
+  }
+  const e = EQUIPMENT[entry];
+  return { name:e.name, price:e.price, team:e.team, detail:e.detail, equip:entry };
+}
+function blocked(info) {
+  const { you, state } = session;
+  if (state.mode === 'bomb' && info.team && info.team !== you.team) return `Тільки для «${TEAMS[info.team].name}»`;
+  if (info.equip === 'kit' && state.mode !== 'bomb') return 'Лише в режимі бомби';
+  if (info.weapon && (WEAPONS.indexOf(info.weapon) === you.pri || WEAPONS.indexOf(info.weapon) === you.sec)) return 'Уже є';
+  if (info.equip && EQUIPMENT[info.equip].grenade !== undefined) {
+    const k = EQUIPMENT[info.equip].grenade;
+    if (you.stock[k] >= GRENADES[k].max) return 'Максимум';
+  }
+  if (info.equip === 'vest' && you.ar >= 100) return 'Уже є';
+  if (info.equip === 'vesthelm' && you.ar >= 100 && you.hm) return 'Уже є';
+  if (info.equip === 'kit' && you.kit) return 'Уже є';
+  return '';
+}
+function priceOf(info) {
+  const { you } = session;
+  if (info.equip === 'vesthelm' && you.ar >= 100) return 350;
+  return info.price;
+}
+function bar(label, value) {
+  const row = document.createElement('div');
+  row.className = 'buy-bar';
+  row.innerHTML = '<small></small><i><b></b></i>';
+  row.querySelector('small').textContent = label;
+  row.querySelector('b').style.width = `${Math.round(Math.max(.04,Math.min(1,value))*100)}%`;
+  return row;
+}
+function showDetail(info) {
+  const box = $('buy-detail');
+  if (!info) { box.replaceChildren(); return; }
+  const title = document.createElement('h4');
+  title.textContent = info.name;
+  const price = document.createElement('p');
+  price.className = 'buy-price';
+  price.textContent = `$${priceOf(info)}`;
+  const about = document.createElement('p');
+  about.textContent = info.detail || '';
+  const parts = [title,price,about];
+  if (info.weapon) {
+    const w = info.weapon;
+    parts.push(bar('Шкода',w.damage*(w.pellets || 1)/120),bar('Темп',(1/w.delay)/14),bar('Точність',1-Math.min(1,(w.spread+w.moveSpread*.4)*8)),
+      bar('Броня',w.pen),bar('Швидкість',(w.speed-200)/60));
+    const mag = document.createElement('p');
+    mag.className = 'buy-mag';
+    mag.textContent = w.melee ? 'Ніж' : `Магазин ${w.capacity} · запас ${w.reserve}${w.scope ? ' · приціл (ПКМ)' : ''}`;
+    parts.push(mag);
+  }
+  box.replaceChildren(...parts);
+}
+function renderBuy() {
+  if (!shop.open || !session?.you) return;
+  const { you, state } = session;
+  display('shop-coins',tokenFormat.format(you.cash));
+  const cats = BUY_MENU.map((cat,i) => {
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `buy-entry${i === buyCategory ? ' active' : ''}`;
+    button.innerHTML = '<kbd></kbd><span></span>';
+    button.querySelector('kbd').textContent = i+1;
+    button.querySelector('span').textContent = cat.ammo ? `${cat.title} · $${cat.price}` : cat.title;
+    button.addEventListener('click',() => chooseCategory(i));
+    li.append(button);
+    return li;
+  });
+  $('buy-categories').replaceChildren(...cats);
+  const cat = BUY_MENU[buyCategory];
+  display('buy-title',cat ? cat.title : 'Обери категорію');
+  const items = cat?.items ? cat.items.map((entry,i) => {
+    const info = itemInfo(entry);
+    const reason = blocked(info);
+    const cost = priceOf(info);
+    const li = document.createElement('li');
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'buy-entry';
+    button.disabled = Boolean(reason) || !state.buy || you.cash < cost;
+    if (info.team) button.classList.add(`team-${info.team}`);
+    button.innerHTML = '<kbd></kbd><span></span><em></em>';
+    button.querySelector('kbd').textContent = i+1;
+    button.querySelector('span').textContent = info.name;
+    button.querySelector('em').textContent = reason || `$${cost}`;
+    button.addEventListener('click',() => buyEntry(entry));
+    button.addEventListener('mouseenter',() => showDetail(info));
+    button.addEventListener('focus',() => showDetail(info));
+    li.append(button);
+    return li;
+  }) : [];
+  $('buy-list').replaceChildren(...items);
+  if (!cat?.items) showDetail(null);
+}
+function buyEntry(entry) {
+  if (typeof entry === 'number') return buyItem('weapon',entry);
+  return buyItem('equip',entry);
+}
+function chooseCategory(i) {
+  const cat = BUY_MENU[i];
+  if (!cat) return;
+  if (cat.ammo) { buyItem('ammo',cat.ammo); return; }
+  buyCategory = i;
+  renderBuy();
+  showDetail(cat.items ? itemInfo(cat.items[0]) : null);
+}
+function updateShop() {
+  if (!shop.open || !session?.you) return;
+  const key = [session.you.cash,session.you.pri,session.you.sec,...session.you.stock,session.you.ar,session.you.hm,session.you.kit,session.state.buy,buyCategory].join('/');
+  if (session.shopKey === key) return;
+  session.shopKey = key;
+  renderBuy();
+}
+const shopCursor = { el:document.createElement('div'), x:0, y:0, hover:null };
+shopCursor.el.className = 'shop-cursor';
+shopCursor.el.hidden = true;
+document.body.append(shopCursor.el);
+function moveShopCursor(dx,dy) {
+  shopCursor.x = Math.max(0,Math.min(innerWidth-2,shopCursor.x+dx));
+  shopCursor.y = Math.max(0,Math.min(innerHeight-2,shopCursor.y+dy));
+  shopCursor.el.style.transform = `translate(${shopCursor.x}px,${shopCursor.y}px) rotate(-25deg) translate(-7px,0)`;
+  const target = document.elementFromPoint(shopCursor.x,shopCursor.y)?.closest('button,li,[role=button]');
+  const inside = target && shop.contains(target) ? target : null;
+  if (inside !== shopCursor.hover) { shopCursor.hover?.classList.remove('vhover'); inside?.classList.add('vhover'); shopCursor.hover = inside; }
+}
+function showShop(message = '') {
+  if (!session?.you || session.state.closed || shop.open) return;
+  buyCategory = -1;
+  keys.clear();
+  pointerDown = fireTap = jumpTap = reloadTap = dragAim = false;
+  $('score').hidden = true;
+  if (document.pointerLockElement === canvas) {
+    // Keep the mouse captured: the shop gets its own cursor, so closing it
+    // drops you straight back into the fight with no extra click.
+    pause.hidden = true;
+    shop.show();
+    shopCursor.x = innerWidth/2; shopCursor.y = innerHeight/2;
+    moveShopCursor(0,0);
+    shopCursor.el.hidden = false;
+    document.activeElement?.blur?.();
+  } else {
+    showPause();
+    shop.showModal();
+  }
+  session.shopKey = null;
+  shopMessage(message || (session.you.hp <= 0 ? 'Закуп знову доступний після відродження.' : session.state.buy === false ? 'Час закупу минув. Закуп працює на початку раунду.' : ''));
+  updateShop();
+}
+async function buyItem(category,index) {
+  const current = session;
+  if (!current || current.buying) return;
+  current.buying = true;
+  shopMessage();
+  try {
+    let result;
+    if (current.simulation) result = current.simulation.buy(current.id,category,index);
+    else {
+      const response = await fetch(endpoint(current,'buy'),{ method:'POST',headers:{ 'Content-Type':'application/json',Authorization:`Bearer ${current.token}` },
+        body:JSON.stringify({ category,index }),signal:AbortSignal.timeout(5000) });
+      result = await response.json();
+    }
+    if (session !== current) return;
+    if (result.ok) {
+      if (result.weapon !== undefined) weapon = result.weapon;
+      if (current.simulation) receive(current.simulation.snapshot());
+      const name = category === 'weapon' ? WEAPONS[index].name : category === 'ammo' ? 'набої' : EQUIPMENT[index].name;
+      shopMessage(`Придбано: ${name}`,true);
+      if (!playNamed([category === 'weapon' ? 'gunpickup2.wav' : category === 'ammo' ? 'ammopickup2.wav' : index === 'vest' || index === 'vesthelm' ? 'kevlar.wav' : 'gunpickup2.wav'],.14)) sfx('coin',.5);
+      buyCategory = -1;
+    } else { shopMessage(result.error || 'Не придбано.'); denySound(); }
+  } catch {
+    if (session === current) shopMessage('Не вдалося перевірити покупку. Зачекай на оновлення.');
+  } finally {
+    current.buying = false;
+    if (session === current) { session.shopKey = null; updateShop(); }
+  }
+}
+
+function combatNote(text) {
+  session.combatNoteUntil = clock+2;
+  status('combat-note',text);
+}
+
+$('pause-shop').addEventListener('click',() => showShop());
+// Closing the shop in any way (Esc, ×, B) returns straight to the match.
+function quickResume() {
+  shopCursor.el.hidden = true;
+  shopCursor.hover?.classList.remove('vhover'); shopCursor.hover = null;
+  if (!session || session.state?.closed) return;
+  pause.hidden = true;
+  if (document.pointerLockElement === canvas) { $('resume-hint').hidden = true; return; }
+  $('resume-hint').hidden = false;
+  if (session.fallback || typeof canvas.requestPointerLock !== 'function') { activateFallback(); $('resume-hint').hidden = true; return; }
+  session.quietLock = true;
+  try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* A click resumes. */ }
+}
+$('shop-close').addEventListener('click',() => shop.close());
+shop.addEventListener('close',quickResume);
+function shopKey(event) {
+  if (event.code === 'Escape') { event.preventDefault(); shop.close(); return; }
+  if (event.repeat) return;
+  if (event.code === 'KeyB') { event.preventDefault(); shop.close(); return; }
+  if (event.code === 'Digit0' || event.code === 'Backspace') { event.preventDefault(); if (buyCategory >= 0) { buyCategory = -1; renderBuy(); } else shop.close(); return; }
+  const digit = /^Digit([1-9])$/.exec(event.code);
+  if (!digit) return;
+  event.preventDefault();
+  const n = Number(digit[1])-1;
+  if (buyCategory < 0) chooseCategory(n);
+  else {
+    const entry = BUY_MENU[buyCategory].items?.[n];
+    if (entry !== undefined) buyEntry(entry);
+  }
+}
+
+async function sendInput(current) {
+  if (current.sending) return;
+  current.sending = true;
+  const input = { ...controls(true), seq:++current.seq };
+  try {
+    const response = await fetch(endpoint(current,'input'),{ method:'POST',headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${current.token}` },
+      body:JSON.stringify(input),signal:AbortSignal.timeout(3000) });
+    if (response.status === 404 && session === current) exit('Кімната закрилась. Створи нову або введи актуальний код.');
+  } catch {
+    if (session === current && current.lastFrame + 3 < clock) showPause('Відновлюємо з’єднання…');
+  } finally { current.sending = false; }
+}
+
+function receive(state) {
+  const current = session;
+  if (!current) return;
+  const you = state.p.find(p => p.id === current.id);
+  if (!you) return;
+  const recovering = current.lastFrame + 3 < clock || !current.state;
+  const old = current.you;
+  if (current.state?.round !== state.round) {
+    current.cashChangeUntil = 0;
+    $('cash-change').hidden = true;
+  } else if (old && old.cash !== you.cash) {
+    const delta = you.cash-old.cash;
+    $('cash-change').dataset.tone = delta > 0 ? 'earn' : 'spend';
+    status('cash-change',`${delta > 0 ? '+' : '−'}${tokenFormat.format(Math.abs(delta))} жет.`);
+    current.cashChangeUntil = clock+2.4;
+  }
+  if (!old || old.s !== you.s) {
+    current.predicted = { ...you };
+    yaw = you.yaw;
+    pitch = you.pitch;
+    if (!old || !has(you,weapon)) weapon = you.w;
+    if (!you.stock[grenadeType]) grenadeType = Math.max(0,you.stock.findIndex(Boolean));
+    keys.delete('Space');
+  }
+  if (old && !old.reload && you.reload && you.hp > 0) {
+    const cs = ['','glock','usp','p228','deagle','elite','fiveseven','m3','xm1014','mac10','tmp','mp5','ump45','p90','galil','famas','ak47','m4a1','sg552','aug','scout','awp','g3sg1','sg550','m249'][you.w];
+    if (!(cs && playNamed([cs+'_clipout.wav'],.12))) sfx('lever',.35);
+    else setTimeout(() => playNamed([cs+'_clipin.wav'],.12),Math.max(200,(WEAPONS[you.w].reload-.6)*1000));
+  }
+  // The server may switch weapons for us (grenades used up, weapon dropped or picked up).
+  if (old && (old.w !== you.w) && !has(you,weapon)) weapon = you.w;
+  if (old && you.pri !== old.pri && you.pri >= 0 && you.w === you.pri) weapon = you.pri;
+  current.state = state;
+  current.you = you;
+  current.lastFrame = clock;
+  $('resume').disabled = state.closed;
+  $('pause-shop').disabled = state.closed;
+  if (state.closed && !current.finished) {
+    current.finished = true;
+    reportMatch(current);
+    if (shop.open) shop.close();
+    $('invite').hidden = true;
+    $('resume').hidden = true;
+    showPause();
+  }
+  if (recovering && !pause.hidden) showPause();
+  for (const e of state.e) {
+    if (e.id <= current.lastEvent) continue;
+    current.lastEvent = e.id;
+    if (state.t-e.time > .55) continue;
+    if (e.type === 'shot') {
+      if (e.from === current.id) {
+        kickAt = clock; viewKick = Math.min(.12,viewKick+WEAPONS[e.w].kick);
+        if (e.w !== 1 && Math.random() < .7) sfx('shell',.25,{ delay:.22+Math.random()*.1 });
+      }
+      const dist = Math.hypot(you.x-e.a[0],you.z-e.a[2]);
+      shotSound(e.w,.10/(1+dist*.24));
+    }
+    if (e.type === 'hit') {
+      if (e.to === current.id) {
+        hurtAt = clock;
+        damageFrom(state.p.find(p => p.id === e.from),you,e.dmg);
+      }
+      if (e.from === current.id && e.to !== current.id) {
+        hitAt = clock;
+        headAt = e.hs ? clock : headAt;
+        tone(e.hs ? 980 : 575,e.hs ? 1500 : 910,.08,e.hs ? .05 : .037,'sine');
+      }
+    }
+    if (e.type === 'block' && e.from === current.id) tone(300,260,.06,.02,'square');
+    if (e.type === 'tink') {
+      const volume = .02/(1+Math.hypot(you.x-e.x,you.z-e.z)*.3);
+      if (!playNamed(['grenade_hit1.wav','grenade_hit2.wav','grenade_hit3.wav'],volume*6)) tone(1900,1500,.05,volume,'triangle');
+    }
+    if (e.type === 'dry' && e.from === current.id) {
+      if (!playNamed([WEAPONS[e.w].cls === 'pistol' ? 'dryfire_pistol.wav' : 'dryfire_rifle.wav'],.12)) tone(1200,900,.03,.03,'square');
+    }
+    if ((e.type === 'pickup' && e.to === current.id) || (e.type === 'drop' && e.from === current.id)) {
+      if (!playNamed(['gunpickup2.wav'],.12)) sfx('lever',.3);
+      if (e.type === 'pickup') combatNote(`Підібрано: ${WEAPONS[e.w].name}`);
+    }
+    if (e.type === 'toss' && e.from !== current.id) {
+      const thrower = state.p.find(p => p.id === e.from);
+      if (thrower && (state.mode !== 'bomb' || thrower.team === you.team)) playNamed(['fireinhole.wav','ct_fireinhole.wav'],.1);
+    }
+    if (e.type === 'pick' && e.to === current.id) {
+      if (!sfx('coin',.6)) { tone(660,990,.12,.04,'sine'); tone(990,1320,.14,.03,'sine',.08); }
+      voice('power_up',.6,.15);
+      combatNote(e.kind === 'tea' ? `+${PICKUPS.tea.heal} HP · ${PICKUPS.tea.name}` : `${PICKUPS.gift.name} · граната й +100 жет.`);
+    }
+    if (e.type === 'frag') {
+      const victim = state.p.find(p => p.id === e.toId);
+      const near = victim ? .16/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12) : .05;
+      deathSound(e.toId === current.id ? .22 : near,victim?.hero,e.toId === current.id || !victim ? null : [victim.x,victim.z]);
+      if (e.fromId === current.id && e.toId !== current.id && e.w === 3 && Math.random() < .5) voice('war_sniper',.7,.5);
+      if (e.fromId === current.id && e.toId !== current.id) announce(e);
+    }
+    if (e.type === 'hit') {
+      const victim = state.p.find(p => p.id === e.to);
+      if (victim && !e.hs && e.armor) playNamed(['bhit_kevlar-1.wav'],.12/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12));
+      else if (victim && !e.hs) playNamed(['bhit_flesh-1.wav','bhit_flesh-2.wav','bhit_flesh-3.wav'],.12/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12));
+      current.hurtSounds ||= {};
+      if (victim && victim.hp > 0 && (current.hurtSounds[e.to] || 0) < clock-.45) {
+        current.hurtSounds[e.to] = clock;
+        sfx('hurt_'+voiceOf(victim.hero),e.to === current.id ? .7 : .9,{ at:e.to === current.id ? null : [victim.x,victim.z] });
+      }
+    }
+    if (e.type === 'slash') {
+      const near = e.from === current.id ? 1 : 1/(1+Math.hypot(you.x-e.x,you.z-e.z)*.15);
+      if (!playNamed(e.hit ? ['knife_hit1.wav','knife_hit2.wav','knife_hit3.wav','knife_hit4.wav'] : ['knife_slash1.wav','knife_slash2.wav'],.16*near)) {
+        sfx('swoosh',.6,{ at:e.from === current.id ? null : [e.x,e.z], rate:1.2 });
+        if (e.hit) sfx('punch',.8,{ at:e.from === current.id ? null : [e.x,e.z], delay:.06 });
+      }
+      if (e.from === current.id) kickAt = clock;
+    }
+    if (e.type === 'launch') {
+      const at = e.from === current.id ? null : [e.a[0],e.a[2]];
+      sfx('swoosh',.9,{ at, rate:.6 });
+      if (e.from === current.id) { kickAt = clock; viewKick = Math.min(.14,viewKick+WEAPONS[7].kick); }
+      tone(110,45,.35,.06/(1+(at ? Math.hypot(you.x-at[0],you.z-at[1])*.1 : 0)),'sawtooth');
+    }
+    if (e.type === 'live') voice('war_go_go_go',.85);
+    if (e.type === 'hit' && e.hs) {
+      const victim = state.p.find(p => p.id === e.to);
+      if (victim) headshotSound(.14/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12),e.helm && victim.hp > 0);
+    }
+    if (e.type === 'round') {
+      announceText([`РАУНД ${e.n}`],'Закуп · 5 секунд');
+      const point = state.score && Math.max(state.score.T,state.score.CT) === session.rules.rounds-1;
+      if (!playNamed(['letsgo.wav','locknload.wav','moveout.wav'],.14)) {
+        if (point) voice('final_round');
+        else if (voice('round') && e.n <= 10) voice(String(e.n),.9,.55);
+        else if (!fx.size) say('Round '+e.n);
+      }
+    }
+    if (e.type === 'planted') {
+      announceText(['БОМБУ ЗАКЛАДЕНО'],`Точка ${e.site} · ${BOMB.timer} секунд`);
+      if (you.team === 'CT') voice('hurry_up',.8,1.8);
+      playNamed(['c4_plant.wav'],.12);
+      say('The bomb has been planted',['bombpl.wav'],.18);
+    }
+    if (e.type === 'defused') {
+      announceText(['БОМБУ РОЗМІНОВАНО'],e.name); playNamed(['c4_disarm.wav'],.12);
+      if (!playNamed(['bombdef.wav'],.18)) voice(you.team === 'CT' ? 'objective_achieved' : 'mission_failed');
+    }
+    if (e.type === 'bombboom') {
+      const d = Math.hypot(you.x-e.x,you.z-e.z);
+      if (!playNamed(['c4_explode1.wav'],.4/(1+d*.04))) { fireworks(.35/(1+d*.05)); tone(70,25,1.4,.3/(1+d*.05),'sawtooth'); }
+      current.effects.push({ type:'burst',x:e.x,y:e.y+.5,z:e.z,kind:0,id:e.id,at:clock },{ type:'burst',x:e.x+1,y:e.y+1.4,z:e.z-1,kind:1,id:e.id+1,at:clock+.08 });
+    }
+    if (e.type === 'roundend') {
+      const team = TEAMS[e.winner].name.toUpperCase();
+      announceText([`${team} ПЕРЕМОГЛИ`],`${reasons[e.reason]} · ${e.score.T} : ${e.score.CT}`,e.winner);
+      const won = you.team === e.winner;
+      sfx(won ? 'win' : 'lose',.55);
+      if (!playNamed([e.winner === 'T' ? 'terwin.wav' : 'ctwin.wav'],.18)) {
+        if (!voice(won ? 'you_win' : 'you_lose',.9,1.2)) say(e.winner === 'T' ? 'Terrorists win' : 'Counter-terrorists win');
+      }
+    }
+    if (e.type === 'matchend') voice(you.team === e.winner ? 'congratulations' : 'game_over',.9,2.4);
+    if (e.type === 'matchend') announceText([`МАТЧ ВИГРАЛИ ${TEAMS[e.winner].name.toUpperCase()}`],`${e.score.T} : ${e.score.CT} · новий матч за 9 с`,e.winner);
+    if (e.type === 'burst') {
+      const volume = .19/(1+Math.hypot(you.x-e.x,you.z-e.z)*.15);
+      if (e.kind === 2) sfx('glass',.5,{ at:[e.x,e.z] });
+      if (e.kind === 1 && playNamed(['flashbang-1.wav','flashbang-2.wav'],volume*2)) { current.effects.push({ ...e, at:clock }); continue; }
+      if (e.kind === 3) { if (!playNamed(['sg_explode.wav'],volume*2)) tone(400,120,.6,volume*.4,'sawtooth'); current.effects.push({ ...e, at:clock }); continue; }
+      if (e.kind === 4) { sfx('crash',.35,{ at:[e.x,e.z] }); for (let i=0;i<6;i++) tone(900+Math.random()*1500,300,.12,volume*.25,'triangle',.08+i*.05); }
+      const clip = bundledClips.get(soundNames[5+(e.kind === 4 ? 0 : e.kind)]);
+      if (!e.kind && customAudio) fireworks(volume);
+      else if (clip && !muted && audio?.state === 'running') playClip(clip,volume,4);
+      else if (!e.kind) fireworks(volume);
+      else tone(e.kind === 1 ? 1300 : 508,e.kind === 1 ? 1750 : 207,.26,volume*.48,'sine');
+    }
+    if (e.type === 'shot' || e.type === 'burst') current.effects.push({ ...e, at:clock });
+  }
+  updateHud();
+  updateShop();
+  if (!$('score').hidden) updateScore();
+}
+
+let headAt = -10;
+function damageFrom(attacker, you, amount) {
+  if (!attacker || attacker.id === you.id) return;
+  const angle = Math.atan2(attacker.x-you.x,-(attacker.z-you.z)) - yaw;
+  const arc = document.createElement('i');
+  arc.style.setProperty('--turn',`${angle}rad`);
+  arc.style.setProperty('--strength',Math.min(1,.35+(amount || 20)/60));
+  $('damage-dir').append(arc);
+  setTimeout(() => arc.remove(),900);
+}
+
+const multiNames = ['', '', 'ПОДВІЙНИЙ ФРАГ', 'ПОТРІЙНИЙ ФРАГ', 'МЕГАФРАГ', 'НЕЗУПИННИЙ'];
+const streakNames = { 3:'СЕРІЯ · 3', 5:'НЕСТРИМНИЙ · 5', 8:'СНІГОВА ЛАВИНА · 8', 12:'ЛЕГЕНДА ЯРМАРКУ · 12' };
+function announceText(lines, small = '', team = '') {
+  const banner = $('announce');
+  const nodes = lines.map(text => { const b = document.createElement('b'); b.textContent = text; if (team) b.className = `team-${team}`; return b; });
+  if (small) { const sub = document.createElement('b'); sub.textContent = small; nodes.push(sub); }
+  banner.replaceChildren(...nodes);
+  banner.hidden = false;
+  banner.classList.remove('pop');
+  void banner.offsetWidth;
+  banner.classList.add('pop');
+  session.announceUntil = clock+2.6;
+}
+const voiceMulti = { 2:['Double kill',['doublekill.wav']], 3:['Triple kill',['triplekill.wav']], 4:['Multi kill',['multikill.wav','megakill.wav']],
+  5:['Ultra kill',['ultrakill.wav','megakill.wav']], 6:['Monster kill',['monsterkill.wav','ludicrouskill.wav','holyshit.wav']] };
+const voiceStreak = { 3:['Killing spree',['killingspree.wav']], 5:['Rampage',['rampage.wav']], 8:['Dominating',['dominating.wav','unstoppable.wav']],
+  12:['Godlike',['godlike.wav','wickedsick.wav']] };
+function announce(e) {
+  const voice = voiceMulti[Math.min(6,e.multi)] || voiceStreak[e.streak] || (e.hs ? ['Headshot',['headshot.wav']] : null);
+  if (voice) say(voice[0],voice[1]);
+  if (e.multi >= 2) sfx(e.multi >= 3 ? 'levelup' : 'mallet',.45);
+  const lines = [];
+  if (e.multi >= 2) lines.push(multiNames[Math.min(5,e.multi)]);
+  if (streakNames[e.streak]) lines.push(streakNames[e.streak]);
+  if (e.hs) lines.push('ХЕДШОТ');
+  if (!lines.length) return;
+  const banner = $('announce');
+  banner.replaceChildren(...lines.map(text => { const b = document.createElement('b'); b.textContent = text; return b; }));
+  banner.hidden = false;
+  banner.classList.remove('pop');
+  void banner.offsetWidth;
+  banner.classList.add('pop');
+  session.announceUntil = clock+1.8;
+  tone(520,1040,.18,.04,'triangle'); tone(780,1560,.2,.03,'triangle',.09);
+}
+
+const reasons = { elim:'Супротивників знешкоджено', defuse:'Бомбу розміновано', explode:'Бомба вибухнула', time:'Час вийшов' };
+function updateObjective(state, you, predicted, spectating) {
+  const bomb = state.mode === 'bomb';
+  game.classList.toggle('bomb-mode',bomb);
+  $('team-bar').hidden = !bomb;
+  for (const el of document.querySelectorAll('.bomb-key')) el.hidden = !bomb;
+  if (!bomb) { $('act-bar').hidden = $('obj-hint').hidden = true; return; }
+  display('score-t',state.score.T);
+  display('score-ct',state.score.CT);
+  const alive = team => state.p.filter(p => p.team === team && p.hp > 0).length;
+  const total = team => state.p.filter(p => p.team === team).length;
+  display('alive-t',`${'●'.repeat(alive('T'))}${'○'.repeat(Math.max(0,total('T')-alive('T')))}`);
+  display('alive-ct',`${'●'.repeat(alive('CT'))}${'○'.repeat(Math.max(0,total('CT')-alive('CT')))}`);
+  const planted = state.bomb?.s === 'planted' && state.phase === 'live';
+  const left = Math.max(0,Math.ceil(planted ? state.bomb.at-state.t : state.ends-state.t));
+  display('phase-clock',`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`);
+  $('phase-clock').parentElement.classList.toggle('bomb',planted);
+  display('phase-label',{ warmup:'ЧЕКАЄМО КОМАНДИ', freeze:'ЗАКУП', live:planted ? `БОМБА НА ${state.bomb.site}` : `РАУНД ${state.round}`,
+    post:'РАУНД ЗАВЕРШЕНО', over:'МАТЧ ЗАВЕРШЕНО' }[state.phase] || '');
+  $('act-bar').hidden = !(you.act > 0);
+  if (you.act > 0) {
+    display('act-label',you.team === 'T' ? 'Закладаєш бомбу…' : 'Розміновуєш…');
+    $('act-fill').style.setProperty('--p',Math.min(1,you.act));
+  }
+  let hint = '';
+  if (you.wait) hint = 'Ти з’явишся на початку наступного раунду';
+  else if (state.phase === 'warmup') hint = 'Розминка: потрібен хоча б один гравець у кожній команді';
+  else if (you.hp > 0 && state.phase === 'freeze') hint = `Ти в команді «${TEAMS[you.team].name}» · B — закуп`;
+  else if (you.hp > 0 && state.bomb?.s === 'carried' && state.bomb.by === you.id) {
+    hint = siteAt(MAPS[session.map],predicted.x,predicted.z) ? 'Утримуй E, щоб закласти бомбу' : 'У тебе бомба · неси її на точку A або B';
+  } else if (you.hp > 0 && you.team === 'CT' && planted && Math.hypot(predicted.x-state.bomb.x,predicted.z-state.bomb.z) < 1.6) {
+    hint = 'Утримуй E, щоб розмінувати';
+  } else if (you.hp > 0 && you.team === 'T' && state.bomb?.s === 'dropped') hint = 'Бомбу впущено · підбери її (жовте сяйво)';
+  $('obj-hint').hidden = !hint || you.act > 0 || Boolean(spectating);
+  if (hint) display('obj-hint',hint);
+}
+
+function updateHud() {
+  const { state,you } = session;
+  const scheduled = session.rules.closes ? (session.rules.closes-Date.now())/1000 : Infinity;
+  const rem = state.closed ? 0 : Math.max(0,Math.ceil(Math.min(state.ends-state.t,scheduled)));
+  display('clock',`${String(Math.floor(rem/60)).padStart(2,'0')}:${String(rem%60).padStart(2,'0')}`);
+  $('clock').parentElement.classList.toggle('ending',rem <= 20);
+  display('round-label',state.mode === 'bomb' ? `ЗАКЛАДКА БОМБИ · РАУНД ${state.round}` : `DEATHMATCH · РАУНД ${state.round}`);
+  display('live-count',session.room ? `${state.p.length} / ${MAX_PLAYERS}` : `${state.p.length} гравців`);
+  display('frags',you.k);
+  display('frag-target',`/${session.rules.frags}`);
+  display('deaths',you.d);
+  const cash = tokenFormat.format(you.cash);
+  display('match-cash',cash);
+  display('pause-cash',cash);
+  display('pause-frags',you.k);
+  display('pause-deaths',you.d);
+  $('pause-stats').hidden = false;
+
+  display('hp',you.hp);
+  $('health-card').classList.toggle('low',you.hp <= 30);
+  $('health-fill').style.setProperty('--fill',you.hp/100);
+  const gun = WEAPONS[you.w];
+  display('ammo',gun.melee ? '∞' : you.w === GRENADE_HAND ? you.stock[grenadeType] : you.a);
+  display('capacity',gun.melee ? '' : you.w === GRENADE_HAND ? GRENADES[grenadeType].name : `/ ${you.res}`);
+  display('weapon-label',gun.name.toUpperCase());
+  $('ammo-card').classList.toggle('low',you.a <= Math.max(1,Math.floor(gun.capacity*.18)));
+  $('ammo-card').classList.toggle('reloading',Boolean(you.reload));
+  $('reload-caption').hidden = !you.reload;
+  const reload = 1-Math.min(1,Math.max(0,(you.reload-state.t)/(gun.reload || 1.25)));
+  $('ammo-fill').style.setProperty('--fill',you.reload ? reload : you.a/gun.capacity);
+  for (const [i,{ row,name }] of slotRows.entries()) {
+    const n = i+1, index = slotWeapon(you,n);
+    const label = n === 4 ? (you.stock.some(Boolean) ? you.stock.map((c,k) => c ? grenadeIcons[k]+c : '').join(' ') : '—') : index >= 0 ? WEAPONS[index].name : '—';
+    if (name.textContent !== label) name.textContent = label;
+    row.classList.toggle('locked',index < 0);
+    row.classList.toggle('current',index >= 0 && index === you.w);
+  }
+  display('grenades',you.stock[grenadeType]);
+  display('grenade-label',you.stock.some(Boolean) ? GRENADES[grenadeType].name.toUpperCase() : 'ГРАНАТ НЕМАЄ');
+  display('grenade-icon',grenadeIcons[grenadeType]);
+  $('grenade-card').classList.toggle('empty',!you.stock[grenadeType]);
+  display('armor',you.ar ? `${you.hm ? '⛑' : '◈'} ${you.ar}` : '');
+  const frag = state.e.filter(event => event.type === 'frag').slice(-4).reverse();
+  const signature = frag.map(e=>e.id).join(',');
+  if (session.feedSignature !== signature) {
+    $('feed').replaceChildren(...frag.map(e => {
+      const row = document.createElement('div');
+      const author = document.createElement('b');
+      author.textContent = e.from;
+      const weaponName = document.createElement('span');
+      weaponName.className = 'feed-weapon';
+      weaponName.textContent = e.w >= 0 ? WEAPONS[e.w].name : e.w === -2 ? 'Мегахлопавка' : GRENADES[0].name;
+      const killer = state.p.find(p => p.id === e.fromId), dead = state.p.find(p => p.id === e.toId);
+      if (killer?.team) author.className = `team-${killer.team}`;
+      if (e.w >= 0) weaponName.style.color = `#${WEAPONS[e.w].color.toString(16).padStart(6,'0')}`;
+      const victim = document.createElement('span');
+      victim.textContent = e.to;
+      if (dead?.team) victim.className = `team-${dead.team}`;
+      row.append(author,weaponName);
+      if (e.hs) { const head = document.createElement('span'); head.className = 'feed-head'; head.textContent = '◎'; head.title = 'Хедшот'; row.append(head); }
+      row.append(victim);
+      if (e.fromId === session.id || e.toId === session.id) row.className = 'mine';
+      return row;
+    }));
+    session.feedSignature = signature;
+  }
+  const down = $('down');
+  down.hidden = !(state.reset || you.hp <= 0) || (state.mode === 'bomb' && state.phase !== 'warmup');
+  if (!down.hidden) {
+    if (state.reset) {
+      const board = roundOrder(state);
+      display('down-detail',`Новий раунд за ${Math.max(1,Math.ceil(state.reset-state.t))} с`);
+      const lead = board[0];
+      display('down-title',lead && lead.k > 0 && lead.k !== board[1]?.k ? `Переможець · ${lead.n}` : 'Раунд завершено');
+    } else {
+      display('down-detail',`Відродження за ${Math.max(1,Math.ceil(you.respawn-state.t))} с`);
+      display('down-title','Тебе зафрагали');
+    }
+  }
+}
+
+function updateScore() {
+  if (!session.state) return;
+  const board = roundOrder(session.state);
+  if (session.state.mode === 'bomb') board.sort((a,b) => (a.team === b.team ? 0 : a.team === 'T' ? -1 : 1) || b.k-a.k);
+  const key = JSON.stringify(board.map(p => [p.id,p.k,p.d,p.hp > 0]));
+  display('score-round',session.state.mode === 'bomb' ? `Грінчі ${session.state.score.T} : ${session.state.score.CT} Варта · до ${session.rules.rounds} перемог` : `Раунд ${session.state.round} · до ${session.rules.frags} фрагів`);
+  if (session.scoreKey === key) return;
+  session.scoreKey = key;
+  $('scores').replaceChildren(...board.map((p,index) => {
+    const row = document.createElement('tr');
+    row.className = [p.id === session.id ? 'you' : '',p.team ? `team-${p.team}` : '',p.team && p.hp <= 0 ? 'dead' : ''].join(' ');
+    for (const value of [index+1,p.n,p.k,p.d]) {
+      const cell = document.createElement('td');
+      cell.textContent = value;
+      row.append(cell);
+    }
+    return row;
+  }));
+}
+
+function renderMatch(dt) {
+  const current = session;
+  const active = engaged();
+  if (freeAim) aim((Number(keys.has('ArrowRight'))-Number(keys.has('ArrowLeft')))*dt*2.05,
+    (Number(keys.has('ArrowUp'))-Number(keys.has('ArrowDown')))*dt*1.55);
+  const input = controls();
+  if (current.simulation && active) {
+    current.accumulator = Math.min(.13,current.accumulator+dt);
+    while (current.accumulator >= STEP) {
+      current.simulation.input(current.id,controls(true));
+      current.simulation.step(STEP);
+      receive(current.simulation.snapshot());
+      current.accumulator -= STEP;
+    }
+  }
+  const { you, state, predicted } = current;
+  if (!you) {
+    renderer.render({ mapId:current.map,camera:scenic(current.map,clock),stamp:clock });
+    return;
+  }
+  if (current.cashChangeUntil < clock) $('cash-change').hidden = true;
+  if (current.combatNoteUntil < clock) $('combat-note').hidden = true;
+  if (current.announceUntil < clock) $('announce').hidden = true;
+  const canMove = !state.reset && !state.closed && you.hp > 0;
+  const frozen = state.mode === 'bomb' && (state.phase === 'freeze' || you.act > 0 || state.phase === 'over');
+  const moving = canMove && !frozen && Boolean(input.forward || input.side);
+  if (current.simulation) {
+    Object.assign(predicted,you);
+    if (canMove && !frozen && active) move(predicted,input,MAPS[current.map],current.accumulator);
+  }
+  else if (canMove && !frozen) {
+    predicted.slow = you.slow;
+    move(predicted,input,MAPS[current.map],dt);
+    const lag = Math.min(.12,Math.max(0,clock-current.lastFrame+.04));
+    const target = { ...you };
+    move(target,{ ...input,jump:false },MAPS[current.map],lag);
+    const dist = Math.hypot(predicted.x-target.x,predicted.y-target.y,predicted.z-target.z);
+    if (dist > 1.25) Object.assign(predicted,target);
+    else if (dist > .065) {
+      const f = Math.min(1,dt*(moving ? 5 : 12));
+      for (const axis of ['x','y','z']) predicted[axis] += (target[axis]-predicted[axis])*f;
+    }
+  }
+  const seen = new Set();
+  if (predicted.landing) { landDip = Math.max(landDip,predicted.landing*.16); sfx('land',.25+predicted.landing*.5); predicted.landing = 0; }
+  // Footsteps on snow: running is audible, Shift-walking and crouching are silent.
+  if (moving && predicted.ground && !input.walk && !predicted.crouch) {
+    current.stepT = (current.stepT || 0) + dt;
+    if (current.stepT > .33) { current.stepT = 0; if (!playNamed(['pl_snow1.wav','pl_snow2.wav','pl_snow3.wav','pl_snow4.wav','pl_snow5.wav','pl_snow6.wav'],.07)) sfx('run',.22); }
+  }
+  landDip = Math.max(0,landDip-dt*.9);
+  viewKick = Math.max(0,viewKick-dt*Math.max(.18,viewKick*7));
+  eyeLevel += (eyeHeight(predicted)-eyeLevel)*Math.min(1,dt*14);
+  const bombMode = state.mode === 'bomb';
+  const otherPlayers = state.p.filter(p => p.id !== current.id).map(p => {
+    seen.add(p.id);
+    let model = current.visuals.get(p.id);
+    if (!model || model.s !== p.s) model = { ...p };
+    const f = Math.min(1,dt*18);
+    const stride = Math.hypot(p.x-model.x,p.z-model.z) > .065;
+    const selected = playerHero(p.hero,p.av);
+    const avatarSrc = selected === 'custom' ? `${API}/api/avatar?id=${p.id}` : '';
+    Object.assign(model,{ n:p.n,hp:p.hp,moving:stride,hero:selected,avatarSrc,crouch:p.c,shield:p.sh > state.t,team:p.team,
+      mate:bombMode && p.team === you.team, pitch:p.pitch, scoped:p.sc });
+    for (const axis of ['x','y','z']) model[axis] += (p[axis]-model[axis])*f;
+    model.yaw += Math.atan2(Math.sin(p.yaw-model.yaw),Math.cos(p.yaw-model.yaw))*f;
+    current.visuals.set(p.id,model);
+    if (stride && p.hp > 0 && p.ground && !p.c && Math.hypot(p.vx || 0,p.vz || 0) > 3.4) {
+      model.stepT = (model.stepT || 0) + dt;
+      if (model.stepT > .34) {
+        model.stepT = 0;
+        const d = Math.hypot(model.x-predicted.x,model.z-predicted.z);
+        if (!(d < 30 && playNamed(['pl_snow1.wav','pl_snow2.wav','pl_snow3.wav','pl_snow4.wav','pl_snow5.wav','pl_snow6.wav'],.12/(1+d*.12)))) sfx('run',.55,{ at:[model.x,model.z] });
+      }
+    }
+    return model;
+  });
+  for (const id of current.visuals.keys()) if (!seen.has(id)) current.visuals.delete(id);
+  current.effects = current.effects.filter(e => clock-e.at < .67);
+  const map3 = MAPS[current.map];
+  // Third-person chase camera that pulls in when a wall is behind the player.
+  const chase = (p, viewYaw, viewPitch, eye) => {
+    const orbit = Math.max(-.6,Math.min(.5,viewPitch*.7));
+    const look = direction(viewYaw,orbit);
+    const head = [p.x,p.y+eye,p.z];
+    const side = [Math.cos(viewYaw),0,Math.sin(viewYaw)];
+    let dist = 2.9;
+    // Keep a margin so the camera never ends up inside walls or roofs.
+    while (dist > .6 && !lineOfSight(map3,head,head.map((v,i) => v-look[i]*(dist+.4)+side[i]*.5))) dist -= .3;
+    const at = head.map((v,i) => v-look[i]*dist+side[i]*.5*(dist/2.9));
+    return { x:at[0],y:at[1]+.15,z:at[2],yaw:viewYaw,pitch:viewPitch };
+  };
+  let camera, spectating = null;
+  if (you.hp <= 0 && bombMode && state.phase !== 'warmup') {
+    const mates = otherPlayers.filter(p => p.hp > 0 && p.team === you.team);
+    const pool = mates.length ? mates : otherPlayers.filter(p => p.hp > 0);
+    if (pool.length) {
+      spectating = pool[(current.spectate || 0) % pool.length];
+      camera = chase(spectating,spectating.yaw,(spectating.pitch || 0)*.5-.12,spectating.crouch ? 1.1 : 1.55);
+    }
+  }
+  const viewPitch = Math.min(1.45,pitch+viewKick+(you.rc || 0)*.5);
+  const outside = thirdPerson && you.hp > 0;
+  if (!camera) camera = outside ? chase(predicted,yaw,viewPitch,eyeLevel) :
+    firstPerson(predicted,yaw,viewPitch-(you.hp > 0 ? 0 : .15),clock,moving,eyeLevel-landDip);
+  const drawn = outside ? [...otherPlayers,{ id:current.id,n:you.n,x:predicted.x,y:predicted.y,z:predicted.z,yaw,hp:you.hp,
+    moving,hero:playerHero(you.hero,you.av),avatarSrc:you.av && hero === 'custom' ? avatar : '',crouch:predicted.crouch,team:you.team,self:true }] : otherPlayers;
+  // The bomb: on a carrier's back, dropped, or planted with a faster blink as time runs out.
+  let bombView = null;
+  if (bombMode && state.bomb) {
+    const b = state.bomb;
+    if (b.s === 'carried') {
+      const holder = b.by === current.id ? (outside ? { ...predicted,yaw } : null) : current.visuals.get(b.by);
+      if (holder && holder.hp !== 0) {
+        const f = direction(holder.yaw);
+        bombView = { s:'carried',x:holder.x-f[0]*.3,y:holder.y+(holder.crouch ? .8 : 1.05),z:holder.z-f[2]*.3,yaw:holder.yaw };
+      }
+    } else if ((b.s === 'planted' || b.s === 'dropped' || b.s === 'defused') && b.x !== undefined) {
+      const left = b.s === 'planted' ? Math.max(0,b.at-state.t) : BOMB.timer;
+      bombView = { s:b.s === 'defused' ? 'dropped' : b.s,x:b.x,y:b.y,z:b.z,yaw:.6,rate:1+(1-left/BOMB.timer)*5 };
+    }
+  }
+  if (you.w !== current.lastWeapon) { if (current.lastWeapon !== undefined) switchAt = clock; current.lastWeapon = you.w; }
+  const throwT = (clock-tossAt)/.55;
+  const items = (state.u || []).flatMap((ready,index) => ready ? [MAPS[current.map].items[index]] : []);
+  if (scoped && (!WEAPONS[you.w]?.scope || you.hp <= 0 || you.reload || outside || spectating || you.w !== weapon)) scoped = 0;
+  if (scoped) camera.fov = WEAPONS[you.w]?.scope?.[scoped-1] || .5;
+  $('scope').hidden = !scoped || (WEAPONS[you.w]?.scope?.[0] || 1) > .6;
+  $('crosshair').hidden = scoped;
+  const markers = renderer.render({ mapId:current.map,camera,stamp:clock,players:drawn,grenades:state.n,items,bomb:bombView,rockets:state.rk || [],smokes:(state.sm || []).map(sm => ({ ...sm,t:state.t-sm.born })),drops:state.dr || [],
+    effects:current.effects.map(e=>({ ...e,age:clock-e.at })),names:active || Boolean(spectating),
+    hand:canMove && !outside && !scoped ? { id:current.id,hero:you.hero,weapon:you.w,kick:Math.max(0,1-(clock-kickAt)*9),moving,
+      reload:you.reload ? Math.min(1,Math.max(0,1-(you.reload-state.t)/1.25)) : 0,
+      raise:Math.min(1,(clock-switchAt)/.3), throw:throwT > 0 && throwT < 1 ? throwT : 0, grenade:grenadeType } : undefined })
+    .filter(p => !bombMode || p.mate);
+  updateObjective(state,you,predicted,spectating);
+  $('spectate-note').hidden = !spectating;
+  if (spectating) display('spectate-note',`Спостерігаєш за ${spectating.n} · ЛКМ — наступний`);
+  if (bombMode && state.bomb?.s === 'planted' && state.phase === 'live') {
+    const left = Math.max(0,state.bomb.at-state.t);
+    const interval = Math.max(.12,left/BOMB.timer*1.1);
+    if (clock-lastBeep > interval) {
+      lastBeep = clock;
+      const d = Math.hypot(predicted.x-state.bomb.x,predicted.z-state.bomb.z);
+      if (!playNamed(['c4_beep1.wav','c4_beep2.wav','c4_beep3.wav'],.06/(1+d*.08))) tone(2350,2350,.07,.05/(1+d*.07),'square');
+    }
+  }
+  const labels = $('player-labels');
+  while (labels.childElementCount < markers.length) labels.append(document.createElement('span'));
+  for (const [i,node] of Array.from(labels.children).entries()) {
+    const p = markers[i];
+    node.hidden = !p;
+    if (!p) continue;
+    node.style.left = `${p.x}%`;
+    node.style.top = `${p.y}%`;
+    node.className = p.mate ? `mate-${p.team}` : '';
+    if (node.textContent !== p.n) node.textContent = p.n;
+  }
+  $('crosshair').classList.toggle('hit',clock-hitAt < .15);
+  $('crosshair').classList.toggle('head',clock-headAt < .22);
+  const w = WEAPONS[you.w];
+  const pace = Math.min(1,Math.hypot(predicted.vx || 0,predicted.vz || 0)/5.8);
+  const spread = (w.spread + w.moveSpread*pace + (predicted.ground ? 0 : .07) + (you.rc || 0))*(predicted.crouch ? .55 : 1);
+  $('crosshair').style.setProperty('--gap',`${Math.min(30,3+spread*260)}px`);
+  $('shield-note').hidden = !(you.sh > state.t);
+  $('hit-wash').style.opacity = Math.max(0,1-(clock-hurtAt)*2.9);
+  $('flash-wash').style.opacity = Math.max(0,Math.min(1,(you.flash-state.t)*1.6));
+  $('ice-wash').style.opacity = you.slow ? 1 : 0;
+  // Standing inside a smoke cloud greys out the view.
+  let inside = 0;
+  for (const sm of state.sm || []) {
+    const d = Math.hypot(camera.x-sm.x,camera.y-sm.y,camera.z-sm.z);
+    const t = state.t-sm.born, life = sm.until-sm.born;
+    inside = Math.max(inside,Math.min(1,(sm.r-d)/1.5)*Math.min(1,t/1.2)*Math.min(1,(life-t)/3));
+  }
+  $('smoke-wash').style.opacity = Math.max(0,inside);
+  drawRadar(state,you,predicted,otherPlayers);
+}
+
+// ---- Radar: top-down map with sites, teammates and the bomb. ----
+const radarCache = new Map();
+let radarAt = 0;
+function radarBase(mapId) {
+  if (radarCache.has(mapId)) return radarCache.get(mapId);
+  const m = MAPS[mapId], size = 168, k = size/(m.size*2);
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(22,34,48,.82)';
+  g.fillRect(0,0,size,size);
+  for (const [key,[x,z,w,d]] of Object.entries(m.sites || {})) {
+    g.fillStyle = 'rgba(255,207,90,.22)';
+    g.fillRect((x-w/2+m.size)*k,(z-d/2+m.size)*k,w*k,d*k);
+    g.fillStyle = '#ffcf5a'; g.font = 'bold 16px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(key,(x+m.size)*k,(z+m.size)*k);
+  }
+  for (const b of m.solids) {
+    if (b.kind === 'lamp') continue;
+    g.fillStyle = b.kind === 'wall' || b.kind === 'house' ? 'rgba(150,170,190,.85)' : b.h > 1.6 ? 'rgba(120,140,160,.75)' : 'rgba(95,115,135,.6)';
+    g.fillRect((b.x-b.w/2+m.size)*k,(b.z-b.d/2+m.size)*k,b.w*k,b.d*k);
+  }
+  const base = { c, k, size, half:m.size };
+  radarCache.set(mapId,base);
+  return base;
+}
+function drawRadar(state, you, predicted, others) {
+  if (clock-radarAt < .1) return;
+  radarAt = clock;
+  const canvas = $('radar');
+  const base = radarBase(session.map);
+  const g = canvas.getContext('2d');
+  g.clearRect(0,0,canvas.width,canvas.height);
+  g.drawImage(base.c,0,0);
+  const at = (x,z) => [(x+base.half)*base.k,(z+base.half)*base.k];
+  const dot = (x,z,color,r=3) => { const [px,pz] = at(x,z); g.fillStyle = color; g.beginPath(); g.arc(px,pz,r,0,Math.PI*2); g.fill(); };
+  if (state.mode === 'bomb') {
+    for (const p of others) if (p.hp > 0 && p.team === you.team) dot(p.x,p.z,p.team === 'T' ? '#ff8b7c' : '#8fd0ff');
+    const b = state.bomb;
+    const knows = you.team === 'T' || b?.s === 'planted';
+    if (b && knows && b.x !== undefined && (b.s === 'planted' || b.s === 'dropped')) dot(b.x,b.z,Math.sin(clock*8) > 0 ? '#ff4040' : '#ffd060',4);
+    if (b?.s === 'carried' && you.team === 'T') { const c = b.by === you.id ? predicted : others.find(p => p.id === b.by); if (c) dot(c.x,c.z,'#ffd060',5); }
+  }
+  // You: an arrow pointing where you look.
+  const [px,pz] = at(predicted.x,predicted.z);
+  g.save(); g.translate(px,pz); g.rotate(yaw);
+  g.fillStyle = '#d6fa70'; g.beginPath(); g.moveTo(0,-7); g.lineTo(4.5,5); g.lineTo(-4.5,5); g.closePath(); g.fill();
+  g.restore();
+}
+
+function prepareArt() {
+  scene = new Renderer($('scenery'),quality === 'low' ? 'low' : 'scenery');
+  // Arena previews are drawn after the page is already visible, one per tick, starting with the selected arena.
+  const cameras = {
+    square:{ x:7.2,y:6.1,z:16.5,yaw:-.42,pitch:-.09,fov:1.02 },
+    depot:{ x:14.3,y:5.6,z:15.7,yaw:-.8,pitch:-.20,fov:1.02 },
+    portal:{ x:5.7,y:6.4,z:13.3,yaw:-.37,pitch:-.14,fov:.91 },
+    rink:{ x:12.5,y:6.8,z:13.5,yaw:-.78,pitch:-.27,fov:1.02 },
+    city:{ x:20,y:9,z:30,yaw:-.62,pitch:-.2,fov:1.05 },
+    yarmarok:{ x:5,y:13,z:30,yaw:-.25,pitch:-.42,fov:1.1 },
+  };
+  const order = Object.keys(cameras).sort((a,b) => (b === map) - (a === map));
+  let art, preview;
+  const next = () => {
+    const id = order.shift();
+    if (!id) { preview?.getContext('webgl')?.getExtension('WEBGL_lose_context')?.loseContext(); return; }
+    try {
+      if (!art) {
+        preview = document.createElement('canvas');
+        preview.width = 420;
+        preview.height = 276;
+        art = new Renderer(preview,'high',true);
+      }
+      art.render({ mapId:id,camera:cameras[id],stamp:0 });
+      document.querySelector(`.art-${id}`).style.backgroundImage = `url(${preview.toDataURL('image/webp',.86)})`;
+    } catch { /* The gradient placeholder stays. */ }
+    setTimeout(next,session ? 400 : 80);
+  };
+  setTimeout(next,350);
+}
+
+// Hero models download first so the hero picker is ready before anything else.
+preloadHeroes();
+try { prepareArt(); } catch (error) { status('form-status',error.message); }
+
+// If the computer struggles in a match, fall back to fast graphics once (unless the player chose a level).
+const perf = { frames:0, time:0, done:Boolean(settings.get('quality')) };
+function watchPerformance(raw) {
+  if (perf.done || !session || document.hidden || !pause.hidden) return;
+  perf.frames++;
+  perf.time += raw;
+  if (perf.frames < 90) return;
+  perf.done = true;
+  if (perf.time/perf.frames > 1/28 && quality === 'high') {
+    quality = 'low';
+    qualityField.value = 'low';
+    for (const r of [renderer,scene,heroPreview]) r?.setQuality('low');
+    combatNote('Увімкнено швидку графіку · змінити: Керування');
+  }
+}
+
+function frame(stamp) {
+  clock = stamp / 1000;
+  watchPerformance(Math.min(.25,Math.max(0,clock-prev)));
+  const dt = Math.min(.055,Math.max(0,clock-prev));
+  prev = clock;
+  if (session) renderMatch(dt);
+  else if (scene && clock-prevScenery > .045) {
+    scene.render({ mapId:map,camera:scenic(map,clock),stamp:clock });
+    if (heroDialog.open && heroPreview) {
+      $('hero-loading').hidden = !HEROES[hero]?.model || heroPreview.models.has(hero);
+      const avatarSrc = hero === 'custom' ? avatar : '';
+      heroPreview.render({ mapId:map,profile:true,camera:{ x:0,y:1.035,z:3.9,yaw:0,pitch:-.076,fov:.67 },stamp:clock,
+        players:[{ x:0,y:0,z:0,yaw:Math.PI+Math.sin(clock*.91)*.31,hero,avatarSrc,skin:0,hp:100 }] });
+    }
+    prevScenery = clock;
+  }
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);

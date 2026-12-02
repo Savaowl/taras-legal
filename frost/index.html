@@ -1,0 +1,265 @@
+<!doctype html>
+<html lang="uk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d1219">
+  <meta name="description" content="Новорічний браузерний deathmatch. Створи кімнату та запроси друзів за кодом.">
+  <title>Frost Frag — новорічний deathmatch</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23d5fa66'/%3E%3Cpath d='M24 9v30M11 16l26 16m0-16L11 32M19 13l5 6 5-6m-10 22 5-6 5 6' fill='none' stroke='%23142124' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="config.js"></script>
+</head>
+<body>
+  <header id="header" class="top">
+    <div class="top-inner">
+      <a class="wordmark" href="./" aria-label="Frost Frag — головна"><span class="mark" aria-hidden="true">❄</span><span>FROST<span class="lime">FRAG</span></span></a>
+      <div class="top-actions">
+        <button class="quiet" id="controls" type="button"><span class="key-icon" aria-hidden="true">⌨</span> Керування</button>
+        <button class="quiet sound-toggle" id="sound" type="button" aria-label="Вимкнути звук" aria-pressed="false"><span id="sound-icon" aria-hidden="true">◖))</span></button>
+      </div>
+    </div>
+  </header>
+
+  <main id="home" class="wrap">
+    <section class="hero" aria-labelledby="title">
+      <canvas id="scenery" aria-hidden="true"></canvas>
+      <div class="hero-shade" aria-hidden="true"></div>
+      <div class="hero-content">
+        <p class="eyebrow"><span class="spark"></span> НОВОРІЧНИЙ DEATHMATCH</p>
+        <h1 id="title">FROST <em>FRAG</em></h1>
+
+      </div>
+      <div class="hero-map" aria-hidden="true"><span>АРЕНА</span><strong id="hero-name">Ялинкова площа</strong></div>
+    </section>
+
+    <div class="setup">
+      <section class="arenas" aria-labelledby="maps-title">
+        <div class="section-head"><h2 id="maps-title">Арени</h2><span>Кожен сам за себе</span></div>
+        <div class="cards" role="group" aria-label="Вибір арени">
+          <button class="arena featured" data-map="yarmarok" type="button" aria-pressed="false">
+            <div class="arena-art art-city art-yarmarok"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">ЗАКЛАДКА БОМБИ</span></div>
+            <div class="arena-copy"><strong>Різдвяний ярмарок</strong><span>Довга A · кетвок · мід · тунелі до B</span></div>
+          </button>
+          <button class="arena" data-map="city" type="button" aria-pressed="false">
+            <div class="arena-art art-city"><span class="arena-check" aria-hidden="true">✓</span></div>
+            <div class="arena-copy"><strong>Різдвяне місто</strong><span>Велике місто · три вулиці</span></div>
+          </button>
+          <button class="arena selected" data-map="square" type="button" aria-pressed="true">
+            <div class="arena-art art-square"><span class="arena-check" aria-hidden="true">✓</span></div>
+            <div class="arena-copy"><strong>Ялинкова площа</strong><span>Концертна сцена · нічний ярмарок</span></div>
+          </button>
+          <button class="arena" data-map="portal" type="button" aria-pressed="false">
+            <div class="arena-art art-portal"><span class="arena-check" aria-hidden="true">✓</span></div>
+            <div class="arena-copy"><strong>Житомирський портал</strong><span>Неонова галерея · каса 404</span></div>
+          </button>
+          <button class="arena" data-map="depot" type="button" aria-pressed="false">
+            <div class="arena-art art-depot"><span class="arena-check" aria-hidden="true">✓</span></div>
+            <div class="arena-copy"><strong>Полярне депо</strong><span>Перехід над коліями · вагони</span></div>
+          </button>
+          <button class="arena" data-map="rink" type="button" aria-pressed="false">
+            <div class="arena-art art-rink"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">НОВА</span></div>
+            <div class="arena-copy"><strong>Ковзанка</strong><span>Слизький лід · міст над прокатом</span></div>
+          </button>
+        </div>
+        <p class="arena-foot"><span class="small-dot" aria-hidden="true"></span> <span id="round-summary">5 хвилин або 20 фрагів</span><span class="sep">/</span> Відродження за 2 секунди</p>
+      </section>
+
+      <section class="lobby" aria-labelledby="lobby-title">
+        <div class="section-head lobby-head"><h2 id="lobby-title">Лобі</h2><span id="mode-capacity">До 20 гравців</span></div>
+        <div class="tabs" role="tablist" aria-label="Режим гри">
+          <button type="button" role="tab" class="active" id="create-tab" aria-controls="room-form" aria-selected="true">Створити</button>
+          <button type="button" role="tab" id="join-tab" aria-controls="room-form" aria-selected="false" tabindex="-1">За кодом</button>
+          <button type="button" role="tab" id="practice-tab" aria-controls="room-form" aria-selected="false" tabindex="-1">З ботами</button>
+        </div>
+        <form id="room-form" role="tabpanel" aria-labelledby="create-tab">
+          <div class="identity">
+            <label class="field" for="nick"><span>Твій нік</span><input id="nick" type="text" name="name" maxlength="24" placeholder="Снігоборець" autocomplete="nickname"></label>
+          </div>
+          <button class="hero-picker" id="hero-picker" type="button" aria-haspopup="dialog" aria-controls="hero-dialog">
+            <span id="avatar-preview" class="hero-picture" aria-hidden="true">❄</span>
+            <span class="hero-picker-name"><small>ТВІЙ ГЕРОЙ</small><strong id="picked-hero">Снігоборець</strong></span>
+            <span class="hero-picker-action">Обрати героя <span aria-hidden="true">›</span></span>
+          </button>
+          <div id="quick-heroes" role="group" aria-label="Герої RSOC"></div>
+          <label class="field room-code" id="code-field" for="join-code" hidden><span>Код кімнати</span><input id="join-code" type="text" maxlength="5" autocomplete="off" placeholder="A2B3C" spellcheck="false"></label>
+          <details class="room-settings" id="room-settings">
+            <summary>Правила матчу <span id="settings-preview">5 хв · 20 фрагів</span></summary>
+            <div class="rule-grid">
+              <label class="field mode-field" for="game-mode"><span>Режим</span><select id="game-mode"><option value="dm">Deathmatch · кожен сам за себе</option><option value="bomb">Закладка бомби · Грінчі проти Варти</option></select></label>
+              <label class="field bomb-only" for="round-wins" hidden><span>Перемог для виграшу матчу</span><input id="round-wins" type="number" min="3" max="16" value="8" inputmode="numeric" required></label>
+              <label class="field dm-only" for="round-minutes"><span>Хвилин за раунд</span><input id="round-minutes" type="number" min="1" max="45" value="5" inputmode="numeric" required></label>
+              <label class="field dm-only" for="round-frags"><span>Ліміт фрагів</span><input id="round-frags" type="number" min="5" max="100" value="20" inputmode="numeric" required></label>
+              <label class="field" for="room-bots"><span>Ботів у матчі</span><input id="room-bots" type="number" min="0" max="8" value="0" inputmode="numeric" required></label>
+              <label class="field" for="bot-skill"><span>Рівень ботів</span><select id="bot-skill"><option value="0">Легкі</option><option value="1" selected>Нормальні</option><option value="2">Складні</option></select></label>
+              <label class="field end-field until-row" for="room-until"><span>Граємо до (за твоїм часом)</span><input id="room-until" type="time" aria-describedby="until-help"></label>
+            </div>
+            <div id="until-row"><p id="until-help">Якщо час уже минув, гра завершиться завтра о цій годині. Поле можна залишити порожнім.</p></div>
+          </details>
+          <p id="form-status" class="form-status" role="status" hidden></p>
+          <button type="submit" class="button primary" id="room-button"><span>Створити й грати</span><span aria-hidden="true">↗</span></button>
+        </form>
+        <section id="leaders" class="leaders" aria-labelledby="leaders-title" hidden>
+          <div class="section-head"><h2 id="leaders-title">Лідери офісу</h2><span>фраги за весь час</span></div>
+          <ol id="leaders-list"><li class="empty">Завантаження…</li></ol>
+        </section>
+      </section>
+    </div>
+  </main>
+
+  <section id="game" class="game" aria-label="Ігрова арена" hidden>
+    <canvas id="match-canvas" tabindex="-1" aria-label="Вид від першої особи"></canvas>
+    <div class="hud" aria-hidden="true">
+      <div class="match-top">
+        <div class="match-label"><div class="mark">❄</div><div><b id="match-map"></b><small id="round-label">DEATHMATCH · РАУНД 1</small></div></div>
+        <div class="match-overview">
+          <div class="match-clock"><span class="clock-icon" aria-hidden="true">◷</span><strong id="clock">05:00</strong><small id="live-count"></small></div>
+          <div class="match-stats"><span>ФРАГИ <b id="frags">0</b><span id="frag-target">/20</span></span><span>СМЕРТІ <b id="deaths">0</b></span></div>
+        </div>
+        <div id="feed" class="feed"></div>
+      </div>
+      <div id="player-labels" class="player-labels"></div>
+      <div class="vignette"></div>
+      <div id="smoke-wash" class="smoke-wash"></div>
+      <canvas id="radar" class="radar" width="168" height="168"></canvas>
+      <div id="scope" class="scope" hidden><i></i><b></b></div>
+      <div id="crosshair" class="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
+      <div id="damage-dir" class="damage-dir"></div>
+      <div id="announce" class="announce" hidden></div>
+      <div id="team-bar" class="team-bar" hidden><span class="t-side"><b id="score-t">0</b><small>ГРІНЧІ</small><i id="alive-t"></i></span><span class="phase"><strong id="phase-clock">0:00</strong><small id="phase-label"></small></span><span class="ct-side"><b id="score-ct">0</b><small>ВАРТА</small><i id="alive-ct"></i></span></div>
+      <div id="act-bar" class="act-bar" hidden><small id="act-label"></small><i><b id="act-fill"></b></i></div>
+      <p id="obj-hint" class="obj-hint" hidden></p>
+      <p id="resume-hint" class="resume-hint" hidden>Клацни мишею, щоб повернутися в бій</p>
+      <p id="spectate-note" class="spectate-note" hidden></p>
+      <p id="shield-note" class="shield-note" hidden>Захист після відродження · стріляй, щоб зняти</p>
+      <div id="hit-wash" class="hit-wash"></div>
+      <div id="flash-wash" class="flash-wash"></div>
+      <div id="ice-wash" class="ice-wash"></div>
+      <div id="down" class="round-message" hidden><strong id="down-title"></strong><small id="down-detail"></small></div>
+      <div class="match-bottom">
+        <div class="hud-personal">
+          <div class="hud-card hp" id="health-card">
+            <div class="hud-label"><span class="hp-icon">✚</span><small>ЗДОРОВ’Я</small></div>
+            <div class="hud-value"><strong id="hp">100</strong><span>HP</span><em id="armor" class="armor-value"></em></div>
+            <div class="hud-meter"><i id="health-fill"></i></div>
+          </div>
+          <div class="hud-card wallet">
+            <span id="cash-change" class="cash-change" hidden></span>
+            <div class="hud-label"><span class="coin-icon" aria-hidden="true">✦</span><small>ЖЕТОНИ</small></div>
+            <div class="hud-value"><strong id="match-cash">900</strong><kbd title="Меню закупу">B · Закуп</kbd></div>
+          </div>
+        </div>
+        <div class="hud-center">
+          <p id="combat-note" class="combat-note" hidden></p>
+          <ol id="weapon-slots" class="weapon-slots"></ol>
+          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> Огляд</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Tab</kbd> Рахунок</span></div>
+        </div>
+        <div class="hud-loadout">
+          <div class="hud-card ammo" id="ammo-card">
+            <small id="weapon-label">МАНДАРИНОМЕТ</small>
+            <div class="hud-value"><strong id="ammo">24</strong><span id="capacity">/ 24</span></div>
+            <div class="hud-meter"><i id="ammo-fill"></i></div>
+            <span id="reload-caption" class="reload-caption" hidden>Перезаряджання</span>
+          </div>
+          <div class="hud-card grenade-card" id="grenade-card">
+            <div class="hud-label"><span id="grenade-icon">✹</span><small id="grenade-label">САЛЮТ</small></div>
+            <div class="hud-value"><strong id="grenades">2</strong><kbd title="Гранати">4 · ЛКМ</kbd></div>
+            <div class="grenade-inventory" id="grenade-counts"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div id="score" class="score" hidden>
+      <div class="score-head"><h2>Рахунок</h2><span id="score-round"></span></div>
+      <table><thead><tr><th scope="col">#</th><th scope="col">Гравець</th><th scope="col">Фраги</th><th scope="col">Смерті</th></tr></thead><tbody id="scores"></tbody></table>
+    </div>
+    <div id="pause" class="pause">
+      <section class="pause-card" aria-label="Меню матчу">
+        <span class="eyebrow"><span class="spark"></span> DEATHMATCH</span>
+        <h2 id="pause-title">У кімнаті</h2>
+        <p id="pause-desc">Натисни «Грати», щоб захопити курсор.</p>
+        <p id="match-rules" class="match-rules" hidden></p>
+        <p id="match-hero" class="match-hero" hidden></p>
+        <div class="pause-stats" id="pause-stats" hidden>
+          <div><small>Жетони</small><strong id="pause-cash">900</strong></div>
+          <div><small>Фраги</small><strong id="pause-frags">0</strong></div>
+          <div><small>Смерті</small><strong id="pause-deaths">0</strong></div>
+        </div>
+        <div id="invite" class="invite" hidden>
+          <div><small>ЗАПРОШЕННЯ · ПОСИЛАННЯ З КОДОМ</small><span id="invite-url"></span></div>
+          <button id="copy" class="button outline" type="button">Скопіювати запрошення</button>
+          <div><small>КОД КІМНАТИ</small><strong id="invite-code"></strong></div>
+          <button id="copy-code" class="button outline" type="button">Скопіювати код</button>
+        </div>
+        <p id="copy-status" class="copy-status" role="status" hidden></p>
+        <button id="resume" class="button primary" type="button"><span>Грати</span><span aria-hidden="true">↗</span></button>
+        <div class="pause-actions"><button class="quiet" id="pause-shop" type="button">Меню закупу <kbd>B</kbd></button><button class="quiet" id="match-controls" type="button">Керування</button><button class="quiet" id="leave" type="button">Вийти в лобі</button></div>
+      </section>
+    </div>
+  </section>
+
+  <dialog id="hero-dialog" aria-labelledby="hero-dialog-title">
+    <div class="dialog-head"><h2 id="hero-dialog-title">Обрати героя</h2><form method="dialog"><button class="quiet close" aria-label="Закрити вибір героя">×</button></form></div>
+    <div class="hero-dialog-layout">
+      <div class="hero-stage">
+        <span id="hero-stage-fallback" class="hero-picture" aria-hidden="true">❄</span>
+        <canvas id="hero-inspect" aria-label="3D-прев’ю героя" hidden></canvas>
+        <p id="hero-loading" class="hero-loading" hidden>Завантажую модель…</p>
+        <div class="hero-stage-caption"><small>ОБРАНИЙ ГЕРОЙ</small><strong id="hero-stage-name">Снігоборець</strong></div>
+      </div>
+      <div>
+        <div id="hero-choices" class="hero-choices" role="group" aria-label="Герої Frost Frag"></div>
+        <label class="hero-upload" for="avatar"><strong>＋ Завантажити свій PNG</strong><span>До 8 МБ</span><input type="file" id="avatar" accept="image/png,.png" aria-label="Завантажити PNG-аватар"></label>
+        <p id="hero-status" class="form-status" role="status" hidden></p>
+      </div>
+    </div>
+    <form method="dialog"><button type="submit" class="button primary hero-confirm"><span>Готово</span><span aria-hidden="true">✓</span></button></form>
+  </dialog>
+
+  <dialog id="shop" class="buy-menu" aria-labelledby="shop-title">
+    <div class="dialog-head"><h2 id="shop-title">Закуп</h2><span class="buy-money">$<strong id="shop-coins">800</strong></span><button type="button" id="shop-close" class="quiet close" aria-label="Закрити закуп">×</button></div>
+    <div class="buy-layout">
+      <ol id="buy-categories" class="buy-column"></ol>
+      <section class="buy-column"><h3 id="buy-title">Обери категорію</h3><ol id="buy-list"></ol></section>
+      <aside id="buy-detail" class="buy-detail"></aside>
+    </div>
+    <p id="shop-status" class="form-status" role="status" hidden></p>
+    <p class="buy-hint"><kbd>1–8</kbd> категорія → <kbd>1–9</kbd> купити · <kbd>0</kbd> назад · <kbd>Esc</kbd> або <kbd>B</kbd> — у бій</p>
+  </dialog>
+
+  <dialog id="help">
+    <div class="dialog-head"><h2>Керування</h2><form method="dialog"><button class="quiet close" aria-label="Закрити">×</button></form></div>
+    <dl class="controls-list">
+      <div><dt>Рух / повільна хода</dt><dd><kbd>W A S D</kbd> <kbd>Shift</kbd></dd></div>
+      <div><dt>Приціл / вогонь</dt><dd><kbd>Миша</kbd> <kbd>ЛКМ</kbd></dd></div>
+      <div><dt>Огляд без захоплення миші</dt><dd><kbd>Утримуй ПКМ</kbd> <kbd>← ↑ ↓ →</kbd></dd></div>
+      <div><dt>Стрибок / присісти</dt><dd><kbd>Пробіл</kbd> <kbd>C</kbd></dd></div>
+      <div><dt>1 основна · 2 пістолет · 3 ніж · 4 гранати</dt><dd><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd></dd></div>
+      <div><dt>Минула зброя / викинути / перезарядити</dt><dd><kbd>Q</kbd> <kbd>G</kbd> <kbd>R</kbd></dd></div>
+      <div><dt>Приціл снайперок, SG 552 і AUG</dt><dd><kbd>ПКМ</kbd></dd></div>
+      <div><dt>Граната: обрати / наступна / кинути</dt><dd><kbd>4</kbd> <kbd>4</kbd> <kbd>ЛКМ</kbd></dd></div>
+      <div><dt>Закуп: категорія → предмет</dt><dd><kbd>B</kbd> <kbd>1–8</kbd> <kbd>1–9</kbd></dd></div>
+      <div><dt>Закласти / розмінувати бомбу</dt><dd><kbd>Утримуй E</kbd></dd></div>
+      <div><dt>Вигляд від третьої особи</dt><dd><kbd>V</kbd></dd></div>
+      <div><dt>Рахунок / пауза</dt><dd><kbd>Tab</kbd> <kbd>Esc</kbd></dd></div>
+    </dl>
+    <label class="quality-row" for="quality">Якість графіки <select id="quality"><option value="high">Висока · світло й сяйво</option><option value="low">Швидка · для слабких ПК</option></select></label>
+    <label class="quality-row" for="announcer">Голос диктора <select id="announcer"><option value="voice">Синтез голосу (англ.)</option><option value="off">Вимкнено</option></select></label>
+    <fieldset class="audio-settings"><legend>Звук</legend>
+      <label for="effects-volume">Постріли та ефекти <output id="effects-level" for="effects-volume">75%</output></label>
+      <input id="effects-volume" type="range" min="0" max="100" value="75">
+      <label for="music-volume">Святкова музика <output id="music-level" for="music-volume">30%</output></label>
+      <input id="music-volume" type="range" min="0" max="100" value="30">
+      <small>Jingle Bells · Kevin MacLeod (<a href="https://incompetech.com/music/royalty-free/licenses/" target="_blank" rel="noopener">Incompetech</a>)</small>
+      <label class="audio-upload" for="cs-files">Оригінали CS 1.6 <span>Обрати папку cstrike</span><input id="cs-files" type="file" webkitdirectory multiple></label>
+      <small class="cs-help">Гра знайде постріли, звуки смерті й хедшота, радіо бомби, gamestartup.mp3 для лобі та quake-звуки диктора (headshot, doublekill…). Файли зберігаються лише в цьому браузері. <button type="button" class="link-button" id="cs-clear">Забути</button></small>
+      <label for="shot-slot">Звук пострілу</label><select id="shot-slot"></select>
+      <label class="audio-upload" for="shot-file">Свій звук зброї <span>Вибрати аудіо</span><input id="shot-file" type="file" accept="audio/*,.wav,.mp3"></label>
+    </fieldset>
+    <label class="audio-upload" for="grenade-audio">Свій звук гранати <span>Вибрати аудіо</span><input id="grenade-audio" type="file" accept="audio/*"></label>
+    <p id="audio-status" class="form-status" role="status" hidden></p>
+  </dialog>
+  <script type="module" src="app.mjs"></script>
+</body>
+</html>

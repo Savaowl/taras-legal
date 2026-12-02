@@ -1,0 +1,1518 @@
+import { HEROES, modelHeroes, playerHero } from './heroes.mjs';
+
+const box = (x, z, w, d, h, kind, extra) => ({ x, z, w, d, h, kind, ...extra });
+
+// Lamp posts are real obstacles now. A map can drop any post that would sit inside another prop.
+const LAMP_POSTS = [[-14,-13],[14,-13],[-14,11],[14,11],[0,-13],[0,12]];
+
+export const MAPS = {
+  square: {
+    title: 'Ялинкова площа', label: 'SNOW SQUARE', size: 25,
+    tagline: 'Ярмарок, кіоск перепічки й засніжені провулки.',
+    sky: [0.047, 0.095, 0.15],
+    spawns: [[-14, 13, 0.65], [14, 13, -0.65], [14, -14, -2.4], [-14, -14, 2.4], [0, 15, 0], [0, -15, 3.14], [-15, 0, 1.57], [15, 0, -1.57]],
+    solids: [
+      box(0, 0, 5, 5, 1.05, 'tree'),
+      box(-9.8, -7.5, 5.5, 4, 3.0, 'stall'), box(9.8, -7.5, 5.5, 4, 3.0, 'stall'),
+      box(-8, 5.8, 4.6, 3.6, 3.0, 'stall'), box(8, 6.5, 4.6, 3.6, 3.0, 'stall'),
+      box(-11.5, 0, 2.6, 1.8, 1.7, 'gifts'), box(11.6, 0, 2.6, 1.8, 1.7, 'gifts'),
+      box(-4.5, 11, 2.2, 1.7, 1.4, 'gifts'), box(4.7, 11, 2.2, 1.7, 1.4, 'gifts'),
+      box(0, -9, 3.8, 1.7, 1.5, 'gifts'), box(0, -17, 5, 1.6, 2.5, 'arch'),
+      box(-17, -15, 7.4, 4.1, 3.2, 'stall'), box(14, -18.3, 5.5, 4.3, 3.3, 'stall'),
+      box(18.5, -4.4, 4.9, 8.7, 3.05, 'train'), box(-19.1, 3.4, 4.5, 7.6, 3.05, 'train'),
+      box(-17.5, 15.8, 4.6, 4.3, 3.0, 'stall'), box(17.6, 16.8, 5.6, 4.2, 3.0, 'stall'),
+      box(-9, 19.8, 4, 2.4, 1.6, 'gifts'), box(8, 19, 4, 2.2, 1.75, 'gifts'),
+      box(6, -22, 3.5, 1.6, 1.5, 'gifts'), box(-7, -19.6, 2.5, 2.6, 1.7, 'gifts'),
+      box(21.6, 8, 3.1, 2.6, 1.75, 'gifts'), box(-22, -6.3, 2.6, 3.4, 1.7, 'gifts'),
+      box(4.6, -4.4, .9, .9, 1.85, 'snowman'), box(-4.8, 4.2, .9, .9, 1.85, 'snowman'),
+      box(-13.4, 9.6, .9, .9, 1.85, 'snowman'),
+    ],
+    signs:[[-17,3.15,-12.76,'ПЕРЕПІЧКА'],[17.6,3.03,19.23,'ПАМПУХИ']],
+    ice:[[-13.2,-2.4,3.4,4.6],[12.4,12.2,4.2,3]],
+    pickups:[[0,7.6,'tea'],[-15,-6,'tea'],[15,-11.2,'tea'],[-7,-13,'gift'],[12.2,12,'gift']],
+  },
+  depot: {
+    title: 'Полярне депо', label: 'POLAR DEPOT', size: 19,
+    tagline: 'Замерзлі вагони, вузькі проходи й короткі сутички.',
+    sky: [0.055, 0.105, 0.16],
+    spawns: [[-15, 15, 0.7], [15, 15, -0.7], [15, -15, -2.5], [-15, -15, 2.5], [0, 15, 0], [0, -15, 3.14], [-15, 0, 1.57], [15, 0, -1.57]],
+    solids: [
+      box(-7, -6, 3.4, 12, 3.05, 'train'), box(7, 6, 3.4, 12, 3.05, 'train'),
+      box(-7, 8, 3.2, 5.4, 2.8, 'train'), box(7, -8, 3.2, 5.4, 2.8, 'train'),
+      box(0, 0, 3.4, 2.2, 1.8, 'gifts'), box(0, -7, 2.0, 2.0, 1.4, 'gifts'),
+      box(0, 8, 2.2, 2.5, 1.55, 'gifts'), box(-13.8, -6, 2, 3.0, 1.7, 'gifts'),
+      box(13.8, 6, 2, 3.0, 1.7, 'gifts'), box(-13.2, 4.5, 3.7, 4, 3, 'stall'),
+      box(13.2, -4.5, 3.7, 4, 3, 'stall'), box(0, -17, 5, 2.4, 2.5, 'stall'),
+      box(-12.6, -13.4, .9, .9, 1.85, 'snowman'), box(12.4, 13.6, .9, .9, 1.85, 'snowman'),
+    ],
+    signs:[[0,2.65,-15.65,'РЕЙС НА ТРОЄЩИНУ']],
+    ice:[[0,-12.2,5,2.6],[0,12.6,4.4,2.4]],
+    pickups:[[0,-11.6,'tea'],[-11,12,'tea'],[11,-12,'tea'],[0,2,'gift'],[-16,0,'gift']],
+  },
+  portal: {
+    title:'Житомирський портал', label:'ПОРТАЛ 404', size:25,
+    tagline:'Вокзал, платформи й сяючий портал.', sky:[0.078,0.084,0.17],
+    spawns:[[-21,20,.7],[21,20,-.7],[21,-20,-2.4],[-21,-20,2.4],[0,21,0],[0,-21,3.14],[-20,0,1.57],[20,0,-1.57]],
+    solids:[
+      box(-8,-1,3.8,15.5,3.05,'train'), box(8,5.5,3.8,14.3,3.05,'train'),
+      box(-8,12,3.65,6.6,3.05,'train'), box(8,-11,3.5,8.7,3.05,'train'),
+      box(-16,13.2,6.3,4.4,3.15,'stall'), box(16.6,-11.7,5.6,4,3.15,'stall'),
+      box(-17,-9.5,3.4,3.3,1.65,'gifts'), box(17.8,11.2,3.6,3.1,1.75,'gifts'),
+      box(-14.4,1.8,2.8,2.3,1.5,'gifts'), box(15.2,1.8,2.8,2.3,1.45,'gifts'),
+      box(-4.6,8.8,2.25,2.5,1.6,'gifts'), box(4.4,11.4,2.25,2.6,1.7,'gifts'),
+      box(-3.6,-16,2.4,2,1.7,'gifts'), box(3.8,-15,2.1,1.9,1.7,'gifts'),
+      box(0,16,5.8,2.1,1.7,'gifts'), box(0,-23.6,8.7,2.4,3.6,'stall'),
+      box(0,-2,5.2,3.2,4.1,'portal'),
+      box(12.2,-2.4,.9,.9,1.85,'snowman'), box(-12.4,-17.2,.9,.9,1.85,'snowman'),
+    ],
+    signs:[[0,3.65,-22.27,'ЖИТОМИР · ІСНУЄ?'],[-16,3.19,15.52,'ПАЛЯНИЦЯ'],[16.6,3.23,-9.57,'КАСА 404'],[0,4.19,-.475,'ПОРТАЛ 404']],
+    ice:[[0,6.2,5,2.4]],
+    pickups:[[0,10,'tea'],[-12,-16,'tea'],[12,16.2,'tea'],[-21,-3,'gift'],[14,-20,'gift']],
+  },
+  rink: {
+    title:'Ковзанка', label:'ICE RINK', size:23,
+    tagline:'Слизький лід, низькі борти й міст над прокатом.', sky:[0.04,0.083,0.15],
+    spawns:[[-19,19,.7],[19,19,-.7],[19,-19,-2.4],[-19,-19,2.4],[5,20.5,-.25],[-20,0,1.57],[20,0,-1.57]],
+    solids:[
+      // Rink boards: low enough to vault, with gaps in the long sides.
+      box(-5.7,-6,8.6,.3,.95,'board'), box(5.7,-6,8.6,.3,.95,'board'),
+      box(-5.7,6,8.6,.3,.95,'board'), box(5.7,6,8.6,.3,.95,'board'),
+      box(-10,0,.3,12.3,.95,'board'), box(10,0,.3,12.3,.95,'board'),
+      box(0,0,2.3,1.4,1.65,'sculpture'), box(-6.2,3.1,1.3,1.3,1.35,'sculpture'), box(6.2,-3.1,1.3,1.3,1.35,'sculpture'),
+      box(-4.6,-2.6,.9,.9,1.85,'snowman'), box(4.6,2.6,.9,.9,1.85,'snowman'),
+      box(-17,-15.5,6,4,3.1,'stall'), box(16.5,14.2,5.2,4,3.0,'stall'),
+      box(17,-14,5,4,3.0,'stall'), box(-16.5,14.6,5.4,4,3.0,'stall'),
+      box(0,16,4,1.8,1.6,'gifts'), box(-21,-5,2.4,3,1.7,'gifts'), box(21,7,2.6,3,1.75,'gifts'),
+      box(8,18.5,3,2,1.5,'gifts'), box(-8.5,18.8,2.6,2,1.45,'gifts'),
+      box(-20,3,1.2,1.2,4,'pine'), box(20,-3,1.2,1.2,4,'pine'), box(-11,21,1.2,1.2,4,'pine'),
+      box(12,-20.5,1.2,1.2,4,'pine'), box(-12.5,-20,1.2,1.2,4,'pine'),
+      box(-5,9.4,2.2,.62,.5,'bench'), box(5,9.4,2.2,.62,.5,'bench'),
+      box(-13.5,0,.62,2.2,.5,'bench'), box(13.5,0,.62,2.2,.5,'bench'),
+    ],
+    signs:[[-17,3.25,-13.3,'ПРОКАТ КОВЗАНІВ'],[16.5,3.15,16.4,'ГАРЯЧИЙ ЧАЙ'],[17,3.15,-11.8,'ВАРЕНИКИ'],[-16.5,3.15,16.8,'ПОНЧИКИ']],
+    ice:[[0,0,19.7,11.7]],
+    pickups:[[0,-3,'tea'],[-18.5,8,'tea'],[18.5,-7,'tea'],[0,-11,'gift'],[0,3.4,'gift']],
+    lampPosts:[[-11.5,-7.6],[11.5,-7.6],[-11.5,7.6],[11.5,7.6],[0,12.6],[-20.5,-11],[21,11]],
+    garlands:[[-11.5,-7.6,11.5,-7.6,4.84,.9],[-11.5,7.6,11.5,7.6,4.84,.9],[-11.5,-7.6,-11.5,7.6,4.84,.6],[11.5,-7.6,11.5,7.6,4.84,.6],
+      [-11.5,7.6,0,12.6,4.84,.3],[0,12.6,11.5,7.6,4.84,.3]],
+  },
+  city: {
+    title:'Різдвяне місто', label:'XMAS CITY', size:38, big:true,
+    tagline:'Велике місто для deathmatch: три вулиці між будинками.', sky:[0.05,0.085,0.155],
+    spawns:[],
+    solids:[
+      // Blocks of houses split the city into three streets.
+      box(-12,-.5,10,9,7,'house'), box(-12,12.5,10,9,7,'house'),
+      box(12,-.5,10,9,7,'house'), box(12,12.5,10,9,7,'house'),
+      box(0,-24,14,8,7,'house'), box(-31,4,8,18,6,'house'), box(31,4,8,18,6,'house'),
+      box(0,6,3.4,10,3.05,'train'),
+      box(0,-12.5,5,5,1.05,'tree'),
+      // Site A: market corner.
+      box(-31.5,-28,6,4,3.1,'stall'), box(-22.5,-20,3.4,9,3.05,'train'), box(-33.5,-18,2.6,2.2,1.6,'gifts'),
+      box(-26,-30.5,3,2,1.5,'gifts'), box(-28.5,-22.5,.9,.9,1.85,'snowman'),
+      // Site B: depot yard.
+      box(25,-25,3.4,10,3.05,'train'), box(32.5,-19,2.6,2.6,1.7,'gifts'), box(21.5,-31,3,2,1.5,'gifts'),
+      box(33,-29.5,5,4,3.0,'stall'), box(29.5,-22,.9,.9,1.85,'snowman'),
+      // Streets and plaza cover.
+      box(-22,8,2.4,2,1.5,'gifts'), box(22,0,2.4,2,1.5,'gifts'), box(-22,-6,.9,.9,1.85,'snowman'),
+      box(22,13,.9,.9,1.85,'snowman'), box(-36.3,-6,1.2,1.2,4,'pine'), box(36.3,12,1.2,1.2,4,'pine'),
+      box(-9,24,4,1.8,1.6,'gifts'), box(9,23,4,1.8,1.6,'gifts'), box(0,20,2.6,2.6,1.6,'gifts'),
+      box(-24,28,5.5,4,3,'stall'), box(24,28,5.5,4,3,'stall'),
+      box(-14,-14,2.4,2,1.5,'gifts'), box(14,-15,2.4,2,1.5,'gifts'), box(-12,-33,2.6,2,1.6,'gifts'), box(12,-33,2.6,2,1.6,'gifts'),
+      box(-36.4,24,1.2,1.2,4,'pine'), box(36.6,-24,1.2,1.2,4,'pine'),
+    ],
+    signs:[[-31.5,3.25,-25.8,'ТОЧКА A'],[33,3.15,-27.3,'ТОЧКА B'],[-24,3.15,30.2,'ГРІНЧІ'],[24,3.15,30.2,'СВЯТКОВИЙ БАЗАР'],
+      [0,3.2,-19.8,'ВАРТА · ШТАБ']],
+    ice:[[-22,-2,4,6],[22,6,4,6],[0,30,6,3]],
+    pickups:[[-22,14,'tea'],[22,-8,'tea'],[0,-3,'tea'],[-36.5,4,'gift'],[36.5,4,'gift']],
+    lampPosts:[[-22,-11],[22,-11],[-22,19],[22,19],[-5,-3],[5,-3],[-12,27],[12,27],[-8,-32],[8,-32],[-28,-15],[28,-15]],
+    garlands:[[-12,27,12,27,4.84,1.1],[-22,-11,-22,19,4.84,1.2],[22,-11,22,19,4.84,1.2],[-5,-3,5,-3,4.84,.5],
+      [-28,-15,-22,-11,4.84,.4],[28,-15,22,-11,4.84,.4],[-8,-32,8,-32,4.84,.8]],
+    oldSites:{ A:[-28,-23,13,13], B:[28,-23,13,13] },
+    tSpawns:[[-6,31,0],[-3,31,0],[0,31,0],[3,31,0],[6,31,0],[-6,34,0],[-3,34,0],[0,34,0],[3,34,0],[6,34,0],[-9,32.5,0],[9,32.5,0]],
+    ctSpawns:[[-6,-31,Math.PI],[-3,-31,Math.PI],[0,-31,Math.PI],[3,-31,Math.PI],[6,-31,Math.PI],[-6,-34,Math.PI],[-3,-34,Math.PI],[0,-34,Math.PI],[3,-34,Math.PI],[6,-34,Math.PI],[-10,-33,Math.PI],[10,-33,Math.PI]],
+  },
+};
+
+// Both ends of a raised route have walkable steps. Decks leave a passage below.
+function raisedRoute(map,x,z,length,width,height,alongX,material,openBelow) {
+  const segment = (offset,span,h,kind,base=0) => {
+    map.solids.push({...box(x+(alongX?offset:0),z+(alongX?0:offset),
+      alongX?span:width,alongX?width:span,h,kind),base,material,alongX});
+  };
+  segment(0,length,height,'deck',openBelow ? height-.32 : 0);
+  const count = Math.ceil(height/.27), tread = .54;
+  for (const side of [-1,1]) {
+    for (let i=1;i<count;i++) segment(side*(length/2+(i-.5)*tread),tread,height*(1-i/count),'step');
+  }
+}
+raisedRoute(MAPS.square,-7,-13,5.6,5.2,1.35,true,'wood',false);
+MAPS.square.solids.push(box(-8.9,-15,1,1,3.2,'speaker'),box(-5.1,-15,1,1,3.2,'speaker'));
+MAPS.square.signs.push([-7,3.6,-15,'КОЛЯДА LIVE']);
+raisedRoute(MAPS.depot,0,2,18,2.8,3.65,true,'steel',true);
+MAPS.depot.signs.push([0,3.43,3.46,'ПЕРЕХІД · 02']);
+raisedRoute(MAPS.portal,-21,-3,7,3.5,2.7,false,'neon',true);
+MAPS.portal.signs.push([-21,2.38,.58,'ГАЛЕРЕЯ 404']);
+raisedRoute(MAPS.rink,0,-11,9,3,2.4,true,'wood',true);
+MAPS.rink.signs.push([0,2.22,-9.44,'КОВЗАНКА']);
+raisedRoute(MAPS.city,28,-34.6,8,2.6,2.5,true,'steel',true);
+raisedRoute(MAPS.city,-30,22,7,3,1.6,false,'wood',false);
+// ---- «Різдвяний ярмарок» — a bomb-defusal map built on a 2.2 m grid. ----
+// Classic structure: long A, short A over the catwalk, mid with doors, B tunnels, lower tunnel from mid.
+function gridMap(def) {
+  const { cols, rows, cell } = def;
+  const size = cols*cell/2;
+  const open = Array.from({ length:rows }, () => new Array(cols).fill(false));
+  for (const [x0,z0,x1,z1] of def.carve) for (let z=z0;z<=z1;z++) for (let x=x0;x<=x1;x++) open[z][x] = true;
+  for (const [x0,z0,x1,z1] of def.fill || []) for (let z=z0;z<=z1;z++) for (let x=x0;x<=x1;x++) open[z][x] = false;
+  const at = (cx,cz) => [(cx+.5)*cell-size,(cz+.5)*cell-size];
+  const solids = [];
+  // Greedy merge of wall cells into big boxes.
+  const used = open.map(row => row.map(Boolean));
+  for (let z=0;z<rows;z++) for (let x=0;x<cols;x++) {
+    if (used[z][x]) continue;
+    let w = 1;
+    while (x+w < cols && !used[z][x+w]) w++;
+    let h = 1;
+    while (z+h < rows && Array.from({ length:w },(_,i) => used[z+h][x+i]).every(v => !v)) h++;
+    for (let zz=z;zz<z+h;zz++) for (let xx=x;xx<x+w;xx++) used[zz][xx] = true;
+    solids.push(box(x*cell+w*cell/2-size,z*cell+h*cell/2-size,w*cell,h*cell,def.wallHeight,'wall',{ tone:(x*7+z*13)%4 }));
+  }
+  for (const [cx,cz,kind,w=1.9,d=1.9] of def.props) {
+    const [x,z] = at(cx,cz);
+    const h = kind === 'X' ? 2.2 : kind === 'x' ? 1.1 : kind === 'snowman' ? 1.85 : 1.6;
+    solids.push(box(x,z,kind === 'snowman' ? .9 : w,kind === 'snowman' ? .9 : d,h,kind === 'snowman' ? 'snowman' : 'gifts'));
+  }
+  const rect = ([x0,z0,x1,z1]) => { const [ax,az] = at(x0,z0), [bx,bz] = at(x1,z1); return [(ax+bx)/2,(az+bz)/2,bx-ax+cell,bz-az+cell]; };
+  const spawnsIn = ([x0,z0,x1,z1],yaw) => {
+    const out = [];
+    for (let z=z0;z<=z1;z++) for (let x=x0;x<=x1;x++) if (solids.every(b => !overlaps(...at(x,z),b,.7))) out.push([...at(x,z),yaw]);
+    return out;
+  };
+  return { size, solids, at, rect, spawnsIn, open };
+}
+
+{
+  const g = gridMap({
+    cols:32, rows:32, cell:2.2, wallHeight:4.4,
+    carve:[
+      [1,1,9,8], [22,1,30,8], [12,1,19,4], [10,2,11,4], [20,1,21,3],   // B site, A site, CT spawn and links
+      [14,5,17,22], [18,9,21,10], [20,5,21,8],                         // mid, catwalk to short A
+      [27,9,30,21], [18,22,30,24],                                      // long A
+      [9,25,22,30], [14,23,17,24],                                      // T spawn and its exit to mid
+      [3,25,8,28], [2,10,4,24], [5,17,8,20], [2,9,4,9], [5,13,13,14],  // B tunnels, upper tunnel, lower tunnel
+    ],
+    fill:[[14,6,15,6],[27,15,28,15],[9,25,9,26]],                        // mid doors, long doors, tunnel corner
+    props:[
+      [3,3,'X'],[4,3,'X'],[7,6,'x'],[2,6,'x'],[8,2,'x'],[6,1,'x'],          // B site boxes
+      [25,4,'X'],[25,5,'X'],[28,6,'x'],[23,2,'x'],[29,2,'x'],[27,3,'x'],    // A site boxes
+      [15,12,'x'],[16,19,'X'],[17,8,'x'],                                    // mid
+      [29,12,'x'],[28,20,'X'],[20,23,'x'],                                   // long
+      [12,27,'x'],[19,28,'x'],[3,15,'x'],[7,19,'x'],[11,14,'x'],
+      [13,3,'snowman'],[21,6,'snowman'],[6,26,'snowman'],[29,23,'snowman'],
+    ],
+  });
+  const c = (x,z) => g.at(x,z);
+  MAPS.yarmarok = {
+    title:'Різдвяний ярмарок', label:'DE_YARMAROK', size:g.size, big:true, grid:g.open,
+    tagline:'Карта для закладки: довга A, кетвок, мід, тунелі до B.', sky:[0.05,0.085,0.155],
+    spawns:[], solids:g.solids,
+    signs:[[...c(29,21.45).slice(0,1),3.3,c(29,21.45)[1],'ДОВГА A ↑'],[c(3,24.45)[0],3.3,c(3,24.45)[1],'ТУНЕЛІ B ↑'],
+      [c(15.5,22.45)[0],3.3,c(15.5,22.45)[1],'МІД ↑'],[c(15.5,4.45)[0],3.6,c(15.5,4.45)[1],'ШТАБ ВАРТИ']],
+    ice:[[...c(15.5,16),3,4],[...c(28.5,17),3,3]],
+    pickups:[[...c(15,26),'tea'],[...c(16,1),'tea'],[...c(6,18),'gift'],[...c(29,10),'gift']],
+    lampPosts:[c(1.2,4.5),c(30.8,4.5),c(14,9.5),c(17.9,17),c(30.8,13),c(18.2,24),c(9.2,29),c(22.8,29),c(12.1,1.2),c(19.8,1.2),c(2.2,13),c(5.2,19.8)],
+    garlands:[[...c(14,9.5),...c(17.9,17),4.4,.6],[...c(9.2,29),...c(22.8,29),4.4,1.1],[...c(12.1,1.2),...c(19.8,1.2),4.4,.8]],
+    sites:{ A:g.rect([23,1,30,7]), B:g.rect([1,1,8,7]) },
+    tSpawns:g.spawnsIn([10,26,21,30],0),
+    ctSpawns:g.spawnsIn([12,1,19,4],Math.PI),
+    routes:{
+      A:[[c(24,23),c(29,18),c(29,10)],[c(15.5,15),c(19,9.5),c(20.5,6.5)]],
+      B:[[c(5,26),c(3,18),c(3,10)],[c(15.5,15),c(9,13.5),c(3,12)]],
+    },
+    holds:{ A:[c(24,6),c(28,4),c(22.5,1.5),c(26,7)], B:[c(5,4),c(8,6),c(2,1.5),c(6,7)], mid:[c(16.5,5.5)] },
+  };
+}
+
+// ---- Arsenal modelled on Counter-Strike 1.6 (names, prices, team limits and rough handling). ----
+// Slots: 1 primary, 2 pistol, 3 knife, 4 grenades.
+const gun = (name, cls, price, team, damage, delay, capacity, reserve, pen, speed, extra = {}) => ({
+  name, cls, price, team, damage, delay, capacity, reserve, pen, speed,
+  slot: cls === 'pistol' ? 2 : cls === 'knife' ? 3 : cls === 'grenade' ? 4 : 1,
+  range: { pistol:42, shotgun:18, smg:40, rifle:64, sniper:95, mg:60, knife:2.3, special:70, grenade:0 }[cls],
+  reload: { pistol:1.8, shotgun:2.4, smg:2.1, rifle:2.3, sniper:2.7, mg:3.8, special:2.8 }[cls] || 0,
+  head: 4, auto: cls !== 'pistol' && cls !== 'sniper', kick: .02, barrel: .4, color: 0x2c3a48,
+  spread: { pistol:.012, shotgun:.075, smg:.02, rifle:.007, sniper:.06, mg:.022, special:.004 }[cls] || 0,
+  moveSpread: { pistol:.045, shotgun:.02, smg:.035, rifle:.075, sniper:.14, mg:.07, special:.035 }[cls] || 0,
+  recoil: { pistol:.022, shotgun:0, smg:.008, rifle:.013, sniper:0, mg:.009, special:0 }[cls] || 0,
+  maxRecoil: { pistol:.07, smg:.05, rifle:.085, mg:.07 }[cls] || 0,
+  ...extra,
+});
+export const WEAPONS = [
+  gun('Бурулька','knife',0,null,30,.42,1,0,1,250,{ melee:true, detail:'Ніж · удар у спину — одразу фраг', color:0x9fe3ff, auto:true }),
+  gun('Glock-18','pistol',400,'T',25,.14,20,120,.575,250,{ detail:'Стандартний пістолет Грінчів', color:0x2a2e33 }),
+  gun('USP .45','pistol',500,'CT',34,.16,12,100,.5,250,{ detail:'Стандартний пістолет Варти', color:0x3a3f45 }),
+  gun('P228','pistol',600,null,32,.15,13,52,.625,250,{ detail:'Компактний і точний', color:0x4a4f55 }),
+  gun('Desert Eagle','pistol',650,null,54,.24,7,35,.75,250,{ detail:'Потужний .50 AE', color:0xa9adb3, recoil:.05, maxRecoil:.11, kick:.05 }),
+  gun('Dual Elites','pistol',800,'T',36,.12,30,120,.575,250,{ detail:'Два пістолети', color:0xc7cbd0 }),
+  gun('Five-SeveN','pistol',750,'CT',20,.15,20,100,.75,250,{ detail:'Пробиває броню', color:0x3d4a3a }),
+  gun('M3 Super 90','shotgun',1700,null,18,.88,8,32,.5,220,{ pellets:9, auto:false, detail:'Помповий дробовик', color:0x2f3438, kick:.07, head:2 }),
+  gun('XM1014','shotgun',3000,null,16,.25,7,32,.5,240,{ pellets:6, detail:'Автоматичний дробовик', color:0x30353a, kick:.05, head:2 }),
+  gun('MAC-10','smg',1400,'T',29,.075,30,100,.475,250,{ detail:'Швидкострільний ПП', color:0x2c2f33 }),
+  gun('TMP','smg',1250,'CT',20,.07,30,120,.6,250,{ detail:'Тихий і легкий ПП', color:0x33373b }),
+  gun('MP5 Navy','smg',1500,null,26,.08,30,120,.5,250,{ detail:'Універсальний ПП', color:0x26292c }),
+  gun('UMP45','smg',1700,null,30,.105,25,100,.5,250,{ detail:'Важкий ПП', color:0x2e3134 }),
+  gun('P90','smg',2350,null,21,.066,50,100,.75,245,{ detail:'Магазин на 50', color:0x3b3f2f }),
+  gun('Galil','rifle',2000,'T',30,.09,35,90,.775,240,{ detail:'Дешева гвинтівка Грінчів', color:0x4a4436 }),
+  gun('FAMAS','rifle',2250,'CT',30,.09,25,90,.7,240,{ detail:'Дешева гвинтівка Варти', color:0x2f3236 }),
+  gun('AK-47','rifle',2500,'T',36,.1,30,90,.775,221,{ detail:'Хедшот — фраг навіть у шоломі', color:0x8a5a30, recoil:.016, maxRecoil:.095 }),
+  gun('M4A1','rifle',3100,'CT',32,.09,30,90,.7,230,{ detail:'Точна гвинтівка Варти', color:0x2b2e31, spread:.005 }),
+  gun('SG 552','rifle',3500,'T',33,.09,30,90,.7,235,{ detail:'Гвинтівка з прицілом', color:0x3a3d33, scope:[.85] }),
+  gun('AUG','rifle',3500,'CT',32,.09,30,90,.7,240,{ detail:'Гвинтівка з прицілом', color:0x4b5640, scope:[.85] }),
+  gun('Scout','sniper',2750,null,75,1.25,10,90,.85,260,{ detail:'Легка снайперка', color:0x3c4a3a, scope:[.45,.2], scopedSpread:.0012 }),
+  gun('AWP','sniper',4750,null,115,1.45,10,30,.975,210,{ detail:'Фраг з одного влучання', color:0x3e5a3c, scope:[.42,.16], scopedSpread:.0006, kick:.09 }),
+  gun('G3SG1','sniper',5000,'T',80,.25,20,90,.825,210,{ detail:'Автоматична снайперка', color:0x2f3236, scope:[.42,.2], scopedSpread:.004, auto:true }),
+  gun('SG 550','sniper',4200,'CT',70,.25,30,90,.725,210,{ detail:'Автоматична снайперка', color:0x3a3f45, scope:[.42,.2], scopedSpread:.004, auto:true }),
+  gun('M249','mg',5750,null,32,.1,100,200,.775,220,{ detail:'Кулемет на 100 набоїв', color:0x2c3128 }),
+  gun('Феєрверк','special',2600,null,100,1.1,2,4,1,220,{ rocket:true, detail:'Ракетниця-салют · відкидає', color:0xc8323f, kick:.13 }),
+  gun('Граната','grenade',0,null,0,.6,1,0,1,250,{ auto:false }),
+];
+export const KNIFE = 0, GRENADE_HAND = WEAPONS.length-1;
+export const BUY_MENU = [
+  { key:'pistols', title:'Пістолети', items:[1,2,3,4,5,6] },
+  { key:'shotguns', title:'Дробовики', items:[7,8] },
+  { key:'smgs', title:'Пістолети-кулемети', items:[9,10,11,12,13] },
+  { key:'rifles', title:'Гвинтівки', items:[14,15,16,17,18,19,20,21,22,23] },
+  { key:'mgs', title:'Кулемети й спецзброя', items:[24,25] },
+  { key:'ammo1', title:'Набої до основної', price:80, ammo:1 },
+  { key:'ammo2', title:'Набої до пістолета', price:50, ammo:2 },
+  { key:'equip', title:'Спорядження', items:['vest','vesthelm','he','flash','smoke','frost','kit'] },
+];
+export const EQUIPMENT = {
+  vest:{ name:'Кевлар', price:650, detail:'Броня 100' },
+  vesthelm:{ name:'Кевлар + шолом', price:1000, detail:'Броня 100 і захист голови' },
+  kit:{ name:'Набір сапера', price:200, team:'CT', bombOnly:true, detail:'Розмінування вдвічі швидше' },
+  he:{ name:'Осколкова граната', price:300, grenade:0, detail:'Вибух і відкидання' },
+  flash:{ name:'Світлошумова', price:200, grenade:1, detail:'Засліплює' },
+  frost:{ name:'Сніжка', price:300, grenade:2, detail:'Сповільнює' },
+  smoke:{ name:'Димова', price:300, grenade:3, detail:'Хмара диму на 15 с' },
+};
+export const GRENADES = [
+  { name:'HE-граната', detail:'Вибух, шкода й відкидання', price:300, color:0xffae5e, fuse:1.55, max:1 },
+  { name:'Світлошумова', detail:'Засліплює тих, хто дивиться', price:200, color:0xfff1b0, fuse:1.12, max:2 },
+  { name:'Сніжка', detail:'Сповільнює гравців у зоні', price:300, color:0x8ce2ff, fuse:1.35, max:1 },
+  { name:'Димова', detail:'Хмара диму на 15 секунд', price:300, color:0x9aa7b2, fuse:1.6, max:1 },
+];
+export const SMOKE = { radius:4.6, life:15 };
+export const PICKUPS = {
+  tea:{ name:'Гарячий чай', heal:40, respawn:18, color:0xff9d5c },
+  gift:{ name:'Подарунок', respawn:24, color:0xd5fa70 },
+};
+export const STEP = 1 / 25;
+export const EYE = 1.6;
+export const CROUCH_EYE = 1.12;
+export const STAND = 1.78;
+export const CROUCH = 1.22;
+export const MAX_PLAYERS = 20;
+export const MAX_BOTS = 8;
+export const SHIELD = 1.6;
+export const DEFAULT_RULES = Object.freeze({ minutes:5, frags:20, closes:0, bots:0, skill:1, mode:'dm', rounds:8 });
+export const MODES = { dm:'Deathmatch', bomb:'Закладка бомби' };
+export const TEAMS = { T:{ name:'Грінчі', color:'#ff7a6b' }, CT:{ name:'Святкова варта', color:'#79c7ff' } };
+export const BOMB = { plant:3, defuse:6, kit:3, timer:35, radius:17, freeze:6, round:115, post:6, buyTime:25 };
+export function bombMaps() { return Object.keys(MAPS).filter(id => MAPS[id].sites); }
+const STARTING_CASH = 800;
+const DM_CASH = 4000;
+const MAX_CASH = 16000;
+const PLAYER_RADIUS = 0.3;
+const ZERO_PRESSES = Object.freeze([0,0,0,0]);
+const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
+const num = value => Number.isFinite(value) ? value : 0;
+const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
+
+export function roomRules(value, now = Date.now()) {
+  const { minutes, frags, closes, bots, skill, mode, rounds } = { ...DEFAULT_RULES, ...value };
+  if (!Object.hasOwn(MODES,mode)) return { error:'Невідомий режим гри.' };
+  if (!Number.isInteger(rounds) || rounds < 3 || rounds > 16) return { error:'Перемог у раундах має бути від 3 до 16.' };
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 45) return { error:'Тривалість раунду має бути від 1 до 45 хвилин.' };
+  if (!Number.isInteger(frags) || frags < 5 || frags > 100) return { error:'Ліміт має бути від 5 до 100 фрагів.' };
+  if (!Number.isInteger(bots) || bots < 0 || bots > MAX_BOTS) return { error:`Ботів може бути від 0 до ${MAX_BOTS}.` };
+  if (![0,1,2].includes(skill)) return { error:'Невідома складність ботів.' };
+  if (closes !== 0 && (!Number.isSafeInteger(closes) || closes <= now || closes > now + 90_000_000)) {
+    return { error:'Вибери майбутню годину завершення в межах наступної доби.' };
+  }
+  return { rules:{ minutes,frags,closes,bots,skill,mode,rounds } };
+}
+
+function overlaps(x,z,b,radius) {
+  return Math.abs(x-b.x)<b.w/2+radius && Math.abs(z-b.z)<b.d/2+radius;
+}
+function collides(x,y,z,map,radius,height=.01) {
+  return Math.abs(x)+radius>map.size || Math.abs(z)+radius>map.size ||
+    map.solids.some(b => y<b.h-.0001 && y+height>(b.base || 0)+.0001 && overlaps(x,z,b,radius));
+}
+function floorBelow(x,z,limit,map,radius) {
+  let floor = 0;
+  for (const b of map.solids) if (b.h<=limit+.0001 && b.h>floor && overlaps(x,z,b,radius)) floor=b.h;
+  return floor;
+}
+function ceilingAbove(x,z,head,map,radius) {
+  let ceiling=Infinity;
+  for (const b of map.solids) if (b.base && b.base>=head-.0001 && overlaps(x,z,b,radius)) ceiling=Math.min(ceiling,b.base);
+  return ceiling;
+}
+
+for (const map of Object.values(MAPS)) {
+  map.lamps = (map.lampPosts || LAMP_POSTS).filter(([x,z]) => map.solids.every(b => !overlaps(x,z,b,.6)));
+  for (const [x,z] of map.lamps) map.solids.push(box(x,z,.3,.3,4.9,'lamp'));
+  const clear = (x,z,gap=.85) => map.solids.every(b => Math.abs(x-b.x) > b.w/2+gap || Math.abs(z-b.z) > b.d/2+gap);
+  const clearSpawns = map.spawns.filter(([x,z]) => clear(x,z));
+  for (let z=-(map.size-3);z<=map.size-3;z+=4.4) {
+    for (let x=-(map.size-3);x<=map.size-3;x+=4.4) {
+      if (clear(x,z) && clearSpawns.every(([sx,sz])=>Math.hypot(x-sx,z-sz)>1.7)) clearSpawns.push([x,z,Math.atan2(-x,z)]);
+    }
+  }
+  map.spawns = clearSpawns;
+  // Pickups sit on whatever surface is below them, including decks.
+  map.items = map.pickups.map(([x,z,kind]) => {
+    const below = map.solids.filter(b => overlaps(x,z,b,0)).sort((a,b) => b.h-a.h)[0];
+    return { x, z, kind, y: below && below.base === undefined ? NaN : below ? below.h : 0 };
+  }).filter(item => Number.isFinite(item.y));
+}
+
+export function direction(yaw, pitch = 0) {
+  const horizontal = Math.cos(pitch);
+  return [Math.sin(yaw) * horizontal, Math.sin(pitch), -Math.cos(yaw) * horizontal];
+}
+
+export function eyeHeight(p) { return p.crouch ? CROUCH_EYE : EYE; }
+export function onIce(map,x,z) {
+  return Boolean(map.ice?.some(([ix,iz,w,d]) => Math.abs(x-ix)<w/2 && Math.abs(z-iz)<d/2));
+}
+
+export function move(p,input,map,dt) {
+  const forward=input.forward || 0, side=input.side || 0, yaw=input.yaw || 0;
+  if (input.crouch) p.crouch = true;
+  else if (p.crouch && !collides(p.x,p.y,p.z,map,PLAYER_RADIUS,STAND)) p.crouch = false;
+  const height = p.crouch ? CROUCH : STAND;
+  const base = (input.walk ? 2.55 : p.crouch ? 2.4 : 5.8)*(p.speedScale ?? 1);
+  const speed=base*(p.slow ? .47 : 1)/Math.max(1,Math.hypot(forward,side));
+  const targetX=(Math.sin(yaw)*forward+Math.cos(yaw)*side)*speed;
+  const targetZ=(-Math.cos(yaw)*forward+Math.sin(yaw)*side)*speed;
+  const ax=targetX-(p.vx || 0), az=targetZ-(p.vz || 0);
+  const icy = p.ground && onIce(map,p.x,p.z);
+  const grip = p.ground ? (icy ? 3.4 : 52) : 11;
+  const blend=Math.min(1,grip*dt/(Math.hypot(ax,az)||1));
+  p.vx=(p.vx || 0)+ax*blend;
+  p.vz=(p.vz || 0)+az*blend;
+  // Coyote time and a short jump buffer make jumps feel responsive at ledges.
+  p.coyote = p.ground ? .1 : Math.max(0,(p.coyote || 0)-dt);
+  p.jumpBuffer = input.jump ? .12 : Math.max(0,(p.jumpBuffer || 0)-dt);
+  if (p.jumpBuffer > 0 && p.coyote > 0 && (p.vy || 0) <= .01) {
+    p.vy=p.crouch ? 4.6 : 5.35; p.ground=false; p.coyote=0; p.jumpBuffer=0;
+  }
+  for (const axis of ['x','z']) {
+    const velocity=axis==='x'?'vx':'vz';
+    const x=p.x+(axis==='x'?p.vx*dt:0), z=p.z+(axis==='z'?p.vz*dt:0);
+    const foot=p.ground ? Math.max(p.y,floorBelow(x,z,p.y+.29,map,PLAYER_RADIUS)) : p.y;
+    if (!collides(x,foot,z,map,PLAYER_RADIUS,height)) { p.x=x; p.z=z; p.y=foot; continue; }
+    // Mantle: while airborne, pull up onto a ledge that is at most 0.42 m above the feet.
+    const ledge = p.ground ? 0 : floorBelow(x,z,p.y+.42,map,PLAYER_RADIUS);
+    if (ledge > p.y && !collides(x,ledge,z,map,PLAYER_RADIUS,height)) {
+      p.x=x; p.z=z; p.y=ledge; p.vy=Math.max(p.vy || 0,0);
+    } else p[velocity]*=icy ? -.35 : 0;
+  }
+  const floor=floorBelow(p.x,p.z,p.y,map,PLAYER_RADIUS);
+  const ceiling=ceilingAbove(p.x,p.z,p.y+height,map,PLAYER_RADIUS);
+  const wasGround = p.ground;
+  p.vy=(p.vy || 0)-14*dt;
+  p.y+=p.vy*dt;
+  p.ground=p.y<=floor;
+  if (p.ground) {
+    if (!wasGround) p.landing = Math.min(1,Math.max(0,-p.vy-3)/7);
+    p.y=floor; p.vy=0;
+  }
+  else if (p.y+height>ceiling) { p.y=ceiling-height; p.vy=Math.min(0,p.vy); }
+  p.yaw=yaw;
+  p.pitch=input.pitch || 0;
+}
+
+function rayBox(origin, ray, min, max, limit) {
+  let near = 0;
+  let far = limit;
+  for (let i = 0; i < 3; i++) {
+    if (Math.abs(ray[i]) < 0.00001) {
+      if (origin[i] < min[i] || origin[i] > max[i]) return Infinity;
+      continue;
+    }
+    const a = (min[i] - origin[i]) / ray[i];
+    const b = (max[i] - origin[i]) / ray[i];
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+    if (near > far) return Infinity;
+  }
+  return near;
+}
+
+const SOLID_HEIGHT = { tree:4.8, pine:4.2, lamp:4.9 };
+function wallDistance(map, origin, ray, limit) {
+  let nearest = limit;
+  for (const b of map.solids) {
+    const height = SOLID_HEIGHT[b.kind] || b.h;
+    const crown = b.kind === 'tree' && origin[1] > b.h && Math.abs(ray[1]) < 0.28;
+    const halfWidth = crown ? 1.55 : b.w / 2;
+    const halfDepth = crown ? 1.55 : b.d / 2;
+    nearest = Math.min(nearest, rayBox(origin, ray, [b.x - halfWidth, b.base || 0, b.z - halfDepth], [b.x + halfWidth, height, b.z + halfDepth], nearest));
+  }
+  return nearest;
+}
+export function lineOfSight(map, a, b) {
+  const delta = b.map((v,i) => v-a[i]);
+  const dist = Math.hypot(...delta);
+  return wallDistance(map,a,delta.map(v => v/Math.max(dist,.01)),dist) >= dist-.02;
+}
+
+// Ground-level navigation grid for bots: 1 m cells, 8-way moves without cutting corners.
+function navGrid(map) {
+  if (map.nav) return map.nav;
+  const n = Math.floor(map.size*2), origin = -map.size+.5;
+  const walk = new Uint8Array(n*n);
+  for (let j=0;j<n;j++) for (let i=0;i<n;i++) walk[j*n+i] = collides(origin+i,0,origin+j,map,.42,STAND) ? 0 : 1;
+  const cell = (x,z) => [clamp(Math.round(x-origin),0,n-1),clamp(Math.round(z-origin),0,n-1)];
+  map.nav = { n, origin, walk, cell };
+  return map.nav;
+}
+function findPath(map, from, to) {
+  const { n, origin, walk, cell } = navGrid(map);
+  const nearestOpen = ([i,j]) => {
+    if (walk[j*n+i]) return j*n+i;
+    for (let r=1;r<4;r++) for (let dj=-r;dj<=r;dj++) for (let di=-r;di<=r;di++) {
+      const a=i+di, b=j+dj;
+      if (a>=0 && b>=0 && a<n && b<n && walk[b*n+a]) return b*n+a;
+    }
+    return -1;
+  };
+  const start = nearestOpen(cell(from[0],from[1])), goal = nearestOpen(cell(to[0],to[1]));
+  if (start < 0 || goal < 0) return [];
+  const g = new Float32Array(n*n).fill(Infinity), came = new Int32Array(n*n).fill(-1), closed = new Uint8Array(n*n);
+  const open = [start];
+  const gx = goal%n, gz = Math.floor(goal/n);
+  const h = k => { const dx=Math.abs(k%n-gx), dz=Math.abs(Math.floor(k/n)-gz); return Math.max(dx,dz)+.414*Math.min(dx,dz); };
+  const f = new Float32Array(n*n).fill(Infinity);
+  g[start]=0; f[start]=h(start);
+  let guard = 0;
+  while (open.length && guard++ < 40000) {
+    let best = 0;
+    for (let k=1;k<open.length;k++) if (f[open[k]]<f[open[best]]) best=k;
+    const current = open[best];
+    open[best] = open[open.length-1]; open.pop();
+    if (current === goal) break;
+    if (closed[current]) continue;
+    closed[current]=1;
+    const ci=current%n, cj=Math.floor(current/n);
+    for (let dj=-1;dj<=1;dj++) for (let di=-1;di<=1;di++) {
+      if (!di && !dj) continue;
+      const a=ci+di, b=cj+dj;
+      if (a<0||b<0||a>=n||b>=n||!walk[b*n+a]) continue;
+      if (di && dj && (!walk[cj*n+a] || !walk[b*n+ci])) continue;
+      const k=b*n+a, cost=g[current]+(di&&dj?1.414:1);
+      if (cost<g[k]) { g[k]=cost; f[k]=cost+h(k); came[k]=current; open.push(k); }
+    }
+  }
+  if (came[goal] < 0 && goal !== start) return [];
+  const path = [];
+  for (let k=goal;k!==start && k>=0;k=came[k]) path.push([origin+k%n,origin+Math.floor(k/n)]);
+  return path.reverse();
+}
+
+const BOT_SKILL = [.32,.6,.86];
+const inRect = (x,z,[cx,cz,w,d]) => Math.abs(x-cx) < w/2 && Math.abs(z-cz) < d/2;
+export function siteAt(map,x,z) {
+  for (const [key,rect] of Object.entries(map.sites || {})) if (inRect(x,z,rect)) return key;
+  return null;
+}
+// Smoke clouds block sight for bots and hide name tags.
+export function smokeBlocks(smokes, a, b) {
+  for (const s of smokes || []) {
+    const d = b.map((v,i) => v-a[i]), len = Math.hypot(...d) || 1;
+    const t = clamp(((s.x-a[0])*d[0]+(s.y-a[1])*d[1]+(s.z-a[2])*d[2])/(len*len),0,1);
+    if (Math.hypot(a[0]+d[0]*t-s.x,a[1]+d[1]*t-s.y,a[2]+d[2]*t-s.z) < s.r*.9) return true;
+  }
+  return false;
+}
+export function canUse(p, index) {
+  if (index === KNIFE) return true;
+  if (index === GRENADE_HAND) return p.stock.some(Boolean);
+  return index === p.primary || index === p.secondary;
+}
+
+export class Match {
+  constructor(mapId, bots, rules = DEFAULT_RULES) {
+    this.mapId = Object.hasOwn(MAPS, mapId) ? mapId : 'square';
+    this.map = MAPS[this.mapId];
+    this.time = 0;
+    this.rules = Object.freeze({ ...DEFAULT_RULES, ...rules });
+    this.ends = this.rules.minutes * 60;
+    this.closed = false;
+    this.round = 1;
+    this.resetAt = 0;
+    this.players = new Map();
+    this.events = [];
+    this.grenades = [];
+    this.rockets = [];
+    this.smokes = [];
+    this.drops = [];
+    this.eventId = 0;
+    this.mode = this.rules.mode === 'bomb' && this.map.sites ? 'bomb' : 'dm';
+    this.items = this.map.items.map(item => ({ ...item, readyAt:0 }));
+    if (this.mode === 'bomb') {
+      this.score = { T:0, CT:0 };
+      this.lossStreak = { T:0, CT:0 };
+      this.phase = 'warmup';
+      this.phaseEnds = 0;
+      this.bomb = { s:'none' };
+      this.botSite = 'A';
+      this.round = 0;
+    }
+    const count = Math.min(MAX_BOTS, bots ?? this.rules.bots ?? 0);
+    for (let i=0;i<count;i++) {
+      const id = modelHeroes[i % modelHeroes.length];
+      const lap = Math.floor(i / modelHeroes.length);
+      this.add(`bot-${id}${lap ? '-'+lap : ''}`,HEROES[id].name+(lap ? ' II' : ''),false,true,id);
+    }
+  }
+
+  add(id, name, avatar = false, bot = false, choice) {
+    const hero = playerHero(choice,avatar);
+    const p = { id, name, hero, avatar:hero === 'custom', bot, kills:0, deaths:0, skin:this.players.size%4, input:{}, lastInput:-1,
+      streak:0, multi:0, lastKill:-9 };
+    if (bot) p.skill = clamp(BOT_SKILL[this.rules.skill ?? 1] + (Math.random()-.5)*.14, .15, .95);
+    if (this.mode === 'bomb') {
+      const size = team => [...this.players.values()].filter(q => q.team === team).length;
+      p.team = size('T') < size('CT') ? 'T' : size('CT') < size('T') ? 'CT' : bot ? 'T' : 'CT';
+    }
+    this.resetLoadout(p);
+    this.spawn(p);
+    if (this.mode === 'bomb' && (this.phase === 'live' || this.phase === 'post')) {
+      p.hp = 0;
+      p.respawnAt = Infinity;
+      p.waiting = true;
+    }
+    this.players.set(id, p);
+    return p;
+  }
+
+  defaultPistol(p) { return p.team === 'T' ? 1 : 2; }
+
+  resetLoadout(p) {
+    p.cash = this.mode === 'bomb' ? STARTING_CASH : DM_CASH;
+    p.primary = -1;
+    p.secondary = this.defaultPistol(p);
+    p.stock = [0,0,0,0];
+    p.armor = 0;
+    p.helmet = false;
+    p.kit = false;
+    p.ammo = WEAPONS.map(w => w.capacity);
+    p.reserve = WEAPONS.map(w => w.reserve);
+  }
+
+  spawn(p) {
+    const others = [...this.players.values()].filter(other => other !== p && other.hp > 0);
+    let safest = this.map.spawns[0], bestScore = -Infinity;
+    const teamSpawns = this.mode === 'bomb' && p.team ? (p.team === 'T' ? this.map.tSpawns : this.map.ctSpawns) : null;
+    if (teamSpawns) {
+      const free = teamSpawns.filter(([x,z]) => others.every(o => Math.hypot(o.x-x,o.z-z) > 1.2));
+      safest = (free.length ? free : teamSpawns)[Math.floor(Math.random()*(free.length || teamSpawns.length))];
+    }
+    for (const point of teamSpawns ? [] : this.map.spawns) {
+      let score = Math.min(1e4,...others.map(other => (other.x-point[0])**2 + (other.z-point[1])**2));
+      for (const other of others) {
+        if (Math.hypot(other.x-point[0],other.z-point[1]) < 26 && lineOfSight(this.map,[other.x,other.y+EYE,other.z],[point[0],1.2,point[1]])) score -= 600;
+      }
+      score += Math.random()*40;
+      if (score > bestScore) { bestScore = score; safest = point; }
+    }
+    const [x,z,yaw] = safest;
+    if (p.secondary < 0 && p.primary < 0) p.secondary = this.defaultPistol(p);
+    // Full magazines and reserve for what the player carries.
+    for (const index of [p.primary,p.secondary]) if (index >= 0) { p.ammo[index] = WEAPONS[index].capacity; p.reserve[index] = WEAPONS[index].reserve; }
+    const weapon = p.primary >= 0 ? p.primary : p.secondary >= 0 ? p.secondary : KNIFE;
+    Object.assign(p, { x, z, yaw, y: 0, pitch: 0, vx:0, vz:0, vy: 0, ground: true, crouch:false, hp: 100, weapon, slow: false,
+      iceUntil:0, flashUntil:0, grenadeType:p.stock.findIndex(Boolean) < 0 ? 0 : p.stock.findIndex(Boolean), reloadAt: 0, nextShot: 0, respawnAt: 0,
+      recoil:0, shieldUntil:this.mode === 'bomb' ? 0 : this.time+SHIELD, streak:0, act:0, waiting:false, scoped:0, watch:null, holdSite:null,
+      spawnSeq:(p.spawnSeq || 0)+1, lastToss:p.input.toss || 0, presses:p.input.presses || ZERO_PRESSES, botThink:0, path:null, route:null, hold:null });
+    if (this.mode === 'dm' && p.armor < 100 && p.boughtArmor) { p.armor = 100; }
+    if (p.bot) this.botShop(p);
+  }
+
+  input(id, data) {
+    const p = this.players.get(id);
+    if (!p || !data || typeof data !== 'object') return;
+    if (Number.isSafeInteger(data.seq) && data.seq > 0) {
+      if (data.seq <= (p.lastSeq || 0)) return;
+      p.lastSeq = data.seq;
+    }
+    const presses = Array.isArray(data.presses) ? p.presses.map((last,index) => {
+      const count = data.presses[index];
+      return Number.isSafeInteger(count) && count > last && count <= 1e9 ? count : last;
+    }) : p.presses;
+    p.input = {
+      forward: Math.sign(num(data.forward)), side: Math.sign(num(data.side)),
+      yaw: num(data.yaw) % (Math.PI * 2), pitch: clamp(num(data.pitch), -1.38, 1.38),
+      fire: data.fire === true, jump: data.jump === true, walk: data.walk === true, reload: data.reload === true,
+      crouch: data.crouch === true, use: data.use === true, scope: Number.isInteger(data.scope) ? clamp(data.scope,0,2) : 0,
+      weapon: Number.isInteger(data.weapon) && WEAPONS[data.weapon] && canUse(p,data.weapon) ? data.weapon : p.weapon,
+      grenadeType:Number.isInteger(data.grenadeType) && GRENADES[data.grenadeType] ? data.grenadeType : p.grenadeType,
+      seq:num(data.seq), presses,
+    };
+    p.lastInput = this.time;
+  }
+
+  // category: 'weapon' with a WEAPONS index, 'equip' with an EQUIPMENT key, 'ammo' with 1 or 2.
+  buy(id, category, index) {
+    const p = this.players.get(id);
+    if (!p || p.hp <= 0 || this.closed || this.resetAt) return { error:'Закуп доступний, поки ти в бою.' };
+    if (!this.canBuy()) return { error:'Час закупу минув. Закуп працює на початку раунду.' };
+    const pay = price => {
+      if (p.cash < price) return false;
+      p.cash -= price;
+      return true;
+    };
+    if (category === 'weapon') {
+      const w = Number.isInteger(index) && index > 0 && index < GRENADE_HAND ? WEAPONS[index] : null;
+      if (!w) return { error:'Такої зброї немає.' };
+      if (this.mode === 'bomb' && w.team && w.team !== p.team) return { error:`Ця зброя тільки для команди «${TEAMS[w.team].name}».` };
+      if (index === p.primary || index === p.secondary) return { error:'Ця зброя вже в тебе.' };
+      if (!pay(w.price)) return { error:'Замало грошей.' };
+      if (w.slot === 1 && p.primary >= 0) this.dropWeapon(p,p.primary,true);
+      if (w.slot === 2 && p.secondary >= 0) this.dropWeapon(p,p.secondary,true);
+      if (w.slot === 1) p.primary = index; else p.secondary = index;
+      p.ammo[index] = w.capacity;
+      p.reserve[index] = w.reserve;
+      p.weapon = index;
+      p.reloadAt = 0;
+      p.nextShot = Math.max(p.nextShot,this.time+.4);
+      return { ok:true, weapon:index };
+    }
+    if (category === 'ammo') {
+      const slot = index === 2 ? p.secondary : p.primary;
+      if (slot < 0) return { error:'Немає зброї для цих набоїв.' };
+      if (p.reserve[slot] >= WEAPONS[slot].reserve) return { error:'Запас набоїв уже повний.' };
+      if (!pay(index === 2 ? 50 : 80)) return { error:'Замало грошей.' };
+      p.reserve[slot] = WEAPONS[slot].reserve;
+      return { ok:true };
+    }
+    if (category === 'equip') {
+      const item = EQUIPMENT[index];
+      if (!item) return { error:'Такого предмета немає.' };
+      if (item.team && this.mode === 'bomb' && item.team !== p.team) return { error:'Набір сапера тільки для Варти.' };
+      if (item.bombOnly && this.mode !== 'bomb') return { error:'Набір сапера потрібен тільки в режимі бомби.' };
+      if (index === 'kit') { if (p.kit) return { error:'Набір уже є.' }; if (!pay(item.price)) return { error:'Замало грошей.' }; p.kit = true; return { ok:true }; }
+      if (index === 'vest') {
+        if (p.armor >= 100) return { error:'Броня вже повна.' };
+        if (!pay(item.price)) return { error:'Замало грошей.' };
+        p.armor = 100; p.boughtArmor = true; return { ok:true };
+      }
+      if (index === 'vesthelm') {
+        if (p.armor >= 100 && p.helmet) return { error:'Броня й шолом уже є.' };
+        const price = p.armor >= 100 ? 350 : p.helmet ? 650 : item.price;
+        if (!pay(price)) return { error:'Замало грошей.' };
+        p.armor = 100; p.helmet = true; p.boughtArmor = true; return { ok:true };
+      }
+      const kind = item.grenade;
+      if (p.stock[kind] >= GRENADES[kind].max) return { error:'Більше таких гранат не влізе.' };
+      if (p.stock.reduce((a,b) => a+b,0) >= 4) return { error:'Максимум чотири гранати.' };
+      if (!pay(item.price)) return { error:'Замало грошей.' };
+      p.stock[kind]++;
+      return { ok:true };
+    }
+    return { error:'Невірний запит.' };
+  }
+
+  canBuy() {
+    return this.mode !== 'bomb' || this.phase === 'warmup' || this.phase === 'freeze' ||
+      (this.phase === 'live' && this.time < this.liveStart + BOMB.buyTime);
+  }
+
+  event(type, data) {
+    this.events.push({ type, ...data, time: this.time, id: ++this.eventId });
+  }
+
+  // Weapons on the ground: dropped with G, on buying a replacement, or on death in bomb mode.
+  dropWeapon(p, index, quiet = false) {
+    if (index <= 0 || index === GRENADE_HAND) return;
+    const look = direction(p.yaw,0);
+    const x = clamp(p.x+look[0]*.9,-this.map.size+.5,this.map.size-.5), z = clamp(p.z+look[2]*.9,-this.map.size+.5,this.map.size-.5);
+    const y = floorBelow(x,z,p.y+.3,this.map,.1);
+    this.drops.push({ id:++this.eventId, w:index, x, y, z, ammo:p.ammo[index], reserve:p.reserve[index], at:this.time, by:p.id });
+    if (this.drops.length > 24) this.drops.shift();
+    if (index === p.primary) p.primary = -1;
+    if (index === p.secondary) p.secondary = -1;
+    if (p.weapon === index) p.weapon = p.primary >= 0 ? p.primary : p.secondary >= 0 ? p.secondary : KNIFE;
+    if (!quiet) this.event('drop',{ from:p.id, w:index });
+  }
+
+  pickupWeapons(p) {
+    for (const d of this.drops) {
+      if (Math.hypot(p.x-d.x,p.z-d.z) > 1 || Math.abs(p.y-d.y) > 1.3) continue;
+      if (d.by === p.id && this.time-d.at < 1.2) continue;
+      const w = WEAPONS[d.w];
+      const has = w.slot === 1 ? p.primary : p.secondary;
+      const swap = p.input.use && !p.act && !(this.mode === 'bomb' && this.bomb?.s === 'carried' && this.bomb.by === p.id && siteAt(this.map,p.x,p.z));
+      if (has >= 0 && !swap) continue;
+      if (has >= 0) this.dropWeapon(p,has,true);
+      if (w.slot === 1) p.primary = d.w; else p.secondary = d.w;
+      p.ammo[d.w] = d.ammo;
+      p.reserve[d.w] = d.reserve;
+      if (has >= 0 || p.weapon === KNIFE) p.weapon = d.w;
+      this.drops.splice(this.drops.indexOf(d),1);
+      this.event('pickup',{ to:p.id, w:d.w });
+      return;
+    }
+  }
+
+  hurt(victim, attacker, amount, info = {}) {
+    if (victim.hp <= 0 || this.resetAt || amount <= 0) return;
+    if (this.mode === 'bomb' && attacker && attacker !== victim && attacker.team === victim.team) return;
+    if (victim.shieldUntil > this.time) { this.event('block',{ from:attacker?.id, to:victim.id }); return; }
+    if (attacker === victim) amount = Math.round(amount*.5);
+    // Kevlar absorbs part of the damage; the head is only covered with a helmet.
+    let armorHit = false;
+    const pen = info.pen ?? .5;
+    if (victim.armor > 0 && (info.zone !== 'head' || victim.helmet) && info.zone !== 'legs' && !info.blast) {
+      const health = Math.round(amount*pen);
+      const absorbed = (amount-health)*.5;
+      if (absorbed <= victim.armor) { victim.armor -= absorbed; amount = health; }
+      else { amount = Math.round(amount - victim.armor*2); victim.armor = 0; }
+      victim.armor = Math.max(0,Math.round(victim.armor));
+      if (victim.armor <= 0) victim.helmet = false;
+      armorHit = true;
+    }
+    victim.hp = Math.max(0, victim.hp - Math.max(1,amount));
+    this.event('hit', { from: attacker?.id, to: victim.id, dmg:amount, hs:info.hs ? 1 : 0, armor:armorHit ? 1 : 0, helm:info.hs && victim.helmet ? 1 : 0 });
+    if (victim.hp) return;
+    victim.deaths++;
+    victim.streak = 0;
+    victim.respawnAt = this.mode === 'bomb' && this.phase !== 'warmup' ? Infinity : this.time + 2;
+    victim.act = 0;
+    if (this.mode === 'bomb') {
+      // In bomb mode the victim's best gun drops; armor and grenades are lost.
+      const best = victim.primary >= 0 ? victim.primary : victim.secondary;
+      if (best > 0) this.dropWeapon(victim,best,true);
+      victim.armor = 0; victim.helmet = false; victim.kit = false; victim.stock = [0,0,0,0];
+      if (this.bomb.s === 'carried' && this.bomb.by === victim.id) {
+        this.bomb = { s:'dropped', x:victim.x, y:victim.y, z:victim.z };
+        this.event('bombdrop',{ x:victim.x, z:victim.z });
+      }
+    }
+    let multi = 0, streak = 0;
+    if (attacker && attacker !== victim) {
+      attacker.kills++;
+      attacker.streak++;
+      attacker.multi = this.time-attacker.lastKill < 4 ? attacker.multi+1 : 1;
+      attacker.lastKill = this.time;
+      multi = attacker.multi;
+      streak = attacker.streak;
+      attacker.cash = Math.min(MAX_CASH,attacker.cash+(info.w === KNIFE ? 600 : 300));
+    }
+    this.event('frag', { from: attacker?.name || 'Вибух', to: victim.name, fromId:attacker?.id, toId:victim.id,
+      w:info.w ?? -1, hs:info.hs ? 1 : 0, multi, streak });
+  }
+
+  spreadOf(p, w) {
+    const pace = Math.min(1,Math.hypot(p.vx || 0,p.vz || 0)/5.8);
+    let spread = w.spread + w.moveSpread*pace + (p.ground ? 0 : .09) + (p.recoil || 0);
+    if (w.scopedSpread && p.scoped) spread = w.scopedSpread + w.moveSpread*pace*1.2 + (p.ground ? 0 : .12);
+    if (p.crouch) spread *= .6;
+    return spread;
+  }
+
+  shoot(p, w) {
+    p.nextShot = this.time + w.delay;
+    p.ammo[p.weapon]--;
+    p.shieldUntil = 0;
+    const origin = [p.x, p.y + eyeHeight(p), p.z];
+    const forward = direction(p.yaw, p.pitch);
+    const right = [Math.cos(p.yaw),0,Math.sin(p.yaw)];
+    const up = [-Math.sin(p.yaw)*Math.sin(p.pitch),Math.cos(p.pitch),Math.cos(p.yaw)*Math.sin(p.pitch)];
+    const spread = this.spreadOf(p,w);
+    const climb = Math.min(p.recoil || 0,w.maxRecoil);
+    const ends = [], hits = [], damage = new Map();
+    for (let pellet=0;pellet<(w.pellets || 1);pellet++) {
+      const angle = spread*Math.sqrt(Math.random()), theta = Math.random()*Math.PI*2;
+      const ox = Math.cos(theta)*angle + Math.sin(this.time*7)*climb*.3, oy = Math.sin(theta)*angle + climb*.8;
+      const ray = forward.map((v,i) => v + right[i]*ox + up[i]*oy);
+      const size = Math.hypot(...ray);
+      for (let i=0;i<3;i++) ray[i] /= size;
+      let length = wallDistance(this.map, origin, ray, w.range);
+      let target, zone = 'body';
+      for (const other of this.players.values()) {
+        if (other === p || other.hp <= 0) continue;
+        const top = other.y + (other.crouch ? 1.4 : 1.93);
+        const hit = rayBox(origin, ray, [other.x - 0.39, other.y, other.z - 0.39], [other.x + 0.39, top, other.z + 0.39], length);
+        if (hit < length) {
+          target = other;
+          length = hit;
+          const y = origin[1]+ray[1]*hit;
+          zone = y > top-.33 ? 'head' : y < other.y+(other.crouch ? .5 : .78) ? 'legs' : 'body';
+        }
+      }
+      ends.push(origin.map((v, i) => v + ray[i] * length));
+      hits.push(target ? (zone === 'head' ? 2 : 1) : 0);
+      if (target) {
+        const falloff = length > w.range*.5 ? 1-.3*(length-w.range*.5)/(w.range*.5) : 1;
+        const entry = damage.get(target) || { amount:0, zone:'legs' };
+        entry.amount += w.damage*falloff*(zone === 'head' ? w.head : zone === 'legs' ? .75 : 1);
+        if (zone === 'head' || (zone === 'body' && entry.zone === 'legs')) entry.zone = zone;
+        damage.set(target,entry);
+      }
+    }
+    p.recoil = Math.min(w.maxRecoil + .02,(p.recoil || 0) + w.recoil);
+    this.event('shot', { from: p.id, a: origin, b: ends, h:hits, w: p.weapon });
+    for (const [target,{ amount,zone }] of damage) this.hurt(target, p, Math.round(amount), { w:p.weapon, hs:zone === 'head', zone, pen:w.pen });
+  }
+
+  slash(p, w) {
+    p.nextShot = this.time + w.delay;
+    p.shieldUntil = 0;
+    const look = direction(p.yaw,0);
+    let best = null, bestDist = w.range;
+    for (const q of this.players.values()) {
+      if (q === p || q.hp <= 0) continue;
+      const dx = q.x-p.x, dz = q.z-p.z, dist = Math.hypot(dx,dz);
+      if (dist > bestDist || Math.abs(q.y-p.y) > 1.4) continue;
+      if ((dx*look[0]+dz*look[2])/Math.max(dist,.01) < .55) continue;
+      if (!lineOfSight(this.map,[p.x,p.y+1.2,p.z],[q.x,q.y+1.2,q.z])) continue;
+      best = q; bestDist = dist;
+    }
+    let backstab = false;
+    if (best) {
+      const theirs = direction(best.yaw,0);
+      backstab = (theirs[0]*(best.x-p.x)+theirs[2]*(best.z-p.z))/Math.max(bestDist,.01) > .45;
+    }
+    this.event('slash',{ from:p.id, hit:best ? 1 : 0, x:p.x, z:p.z });
+    if (best) this.hurt(best,p,backstab ? 195 : w.damage,{ w:KNIFE, hs:backstab, pen:.85 });
+  }
+
+  launch(p, w) {
+    p.nextShot = this.time + w.delay;
+    p.ammo[p.weapon]--;
+    p.shieldUntil = 0;
+    const ray = direction(p.yaw,p.pitch);
+    const eye = [p.x,p.y+eyeHeight(p)-.1,p.z];
+    this.rockets.push({ id:++this.eventId, owner:p.id, x:eye[0]+ray[0]*.5, y:eye[1]+ray[1]*.5, z:eye[2]+ray[2]*.5,
+      dx:ray[0]*30, dy:ray[1]*30, dz:ray[2]*30, born:this.time });
+    this.event('launch',{ from:p.id, a:eye, w:p.weapon });
+  }
+
+  explode(r, x, y, z) {
+    this.event('burst',{ x, y, z, kind:4 });
+    const owner = this.players.get(r.owner);
+    for (const p of this.players.values()) {
+      if (p.hp <= 0) continue;
+      const delta = [p.x-x, p.y+.9-y, p.z-z];
+      const dist = Math.hypot(...delta);
+      const range = 3.6;
+      if (dist > range || wallDistance(this.map,[x,y,z],delta.map(v => v/Math.max(dist,.01)),dist) < dist-.02) continue;
+      const power = 1-dist/range;
+      const flat = Math.hypot(delta[0],delta[2]) || 1;
+      p.vx = (p.vx || 0) + delta[0]/flat*11*power;
+      p.vz = (p.vz || 0) + delta[2]/flat*11*power;
+      p.vy = Math.max(p.vy || 0,2+5.5*power);
+      p.ground = false;
+      this.hurt(p,owner,Math.round(WEAPONS[25].damage*power),{ w:25, pen:.7 });
+    }
+  }
+
+  rocketStep(dt) {
+    this.rockets = this.rockets.filter(r => {
+      r.dy -= 2.5*dt;
+      const speed = Math.hypot(r.dx,r.dy,r.dz), step = speed*dt;
+      const dir = [r.dx/speed,r.dy/speed,r.dz/speed];
+      const origin = [r.x,r.y,r.z];
+      let hit = wallDistance(this.map,origin,dir,step);
+      for (const p of this.players.values()) {
+        if (p.hp <= 0 || (p.id === r.owner && this.time-r.born < .25)) continue;
+        const top = p.y + (p.crouch ? 1.4 : 1.93);
+        const t = rayBox(origin,dir,[p.x-.42,p.y,p.z-.42],[p.x+.42,top,p.z+.42],hit);
+        if (t < hit) hit = t;
+      }
+      const ground = floorBelow(r.x,r.z,r.y,this.map,.05);
+      const next = origin.map((v,i) => v+dir[i]*Math.min(hit,step));
+      if (hit < step || next[1] <= ground || this.time-r.born > 3 || Math.abs(next[0]) > this.map.size || Math.abs(next[2]) > this.map.size) {
+        this.explode(r,next[0],Math.max(next[1],ground+.1),next[2]);
+        return false;
+      }
+      [r.x,r.y,r.z] = next;
+      return true;
+    });
+  }
+
+  toss(p, kind) {
+    p.stock[kind]--;
+    p.shieldUntil = 0;
+    const ray = direction(p.yaw, p.pitch);
+    const y = p.y + eyeHeight(p) - .15;
+    let x = p.x + ray[0]*.35, z = p.z + ray[2]*.35;
+    if (collides(x,y,z,this.map,.15)) { x = p.x; z = p.z; }
+    this.grenades.push({ id: ++this.eventId, kind, owner: p.id, x, z, y,
+      dx: ray[0] * 11 + (p.vx || 0)*.5, dz: ray[2] * 11 + (p.vz || 0)*.5, dy: ray[1] * 11 + 3.8, burst: this.time + GRENADES[kind].fuse });
+    this.event('toss',{ from:p.id, kind });
+    if (!p.stock[kind]) {
+      const next = p.stock.findIndex(Boolean);
+      if (next >= 0) p.grenadeType = next;
+      else p.weapon = p.primary >= 0 ? p.primary : p.secondary >= 0 ? p.secondary : KNIFE;
+    }
+  }
+
+  projectiles(dt) {
+    this.smokes = this.smokes.filter(s => s.until > this.time);
+    this.grenades = this.grenades.filter(g => {
+      if (this.time >= g.burst) {
+        this.event('burst', { x:g.x, y:g.y, z:g.z, kind:g.kind });
+        if (g.kind === 3) { this.smokes.push({ id:g.id, x:g.x, y:g.y+1.2, z:g.z, r:SMOKE.radius, born:this.time, until:this.time+SMOKE.life }); return false; }
+        for (const p of this.players.values()) {
+          if (p.hp <= 0) continue;
+          const delta = [p.x - g.x, p.y + 0.9 - g.y, p.z - g.z];
+          const dist = Math.hypot(...delta);
+          const ray = delta.map(v => v / Math.max(dist,0.01));
+          const range = [5.2,10,5.2][g.kind];
+          if (dist > range || wallDistance(this.map,[g.x,g.y,g.z],ray,dist) < dist-.02) continue;
+          const power = 1-dist/range;
+          if (g.kind === 0) {
+            const flat = Math.hypot(delta[0],delta[2]) || 1;
+            const push = 9.5*power;
+            p.vx = (p.vx || 0) + delta[0]/flat*push;
+            p.vz = (p.vz || 0) + delta[2]/flat*push;
+            p.vy = Math.max(p.vy || 0,1.5+4.2*power);
+            p.ground = false;
+            this.hurt(p,this.players.get(g.owner),Math.round(98*power),{ w:-1, pen:.6, zone:'body' });
+          }
+          if (g.kind === 1) {
+            const look = direction(p.yaw,p.pitch);
+            const facing = look.reduce((sum,v,i)=>sum-v*ray[i],0);
+            if (dist < 2.3 || facing > .38) p.flashUntil = this.time+.5+1.6*Math.max(power,facing > .7 ? .8 : .3);
+          }
+          if (g.kind === 2) p.iceUntil = this.time+2.4;
+        }
+        return false;
+      }
+      const r = .15;
+      const floor=floorBelow(g.x,g.z,g.y-r,this.map,r)+r;
+      const ceiling=ceilingAbove(g.x,g.z,g.y+r,this.map,r)-r;
+      g.dy -= 12 * dt;
+      g.y += g.dy * dt;
+      if (g.y > ceiling) { g.y=ceiling; g.dy=-Math.abs(g.dy)*.45; }
+      if (g.y <= floor) {
+        g.y = floor;
+        if (g.dy < -2.4) this.event('tink',{ x:g.x, z:g.z });
+        g.dy = g.dy < -1.1 ? -g.dy*.42 : 0;
+        const friction = g.dy ? .7 : Math.max(0,1-4.5*dt);
+        g.dx *= friction;
+        g.dz *= friction;
+      }
+      if (collides(g.x + g.dx * dt, g.y-r*.8, g.z, this.map, r, r*1.6)) { g.dx *= -0.5; g.dz *= .85; this.event('tink',{ x:g.x, z:g.z }); }
+      else g.x += g.dx * dt;
+      if (collides(g.x, g.y-r*.8, g.z + g.dz * dt, this.map, r, r*1.6)) { g.dz *= -0.5; g.dx *= .85; this.event('tink',{ x:g.x, z:g.z }); }
+      else g.z += g.dz * dt;
+      return true;
+    });
+  }
+
+  pickups() {
+    for (const [index,item] of this.items.entries()) {
+      if (item.readyAt > this.time) continue;
+      for (const p of this.players.values()) {
+        if (p.hp <= 0 || Math.hypot(p.x-item.x,p.z-item.z) > .85 || Math.abs(p.y-item.y) > 1.1) continue;
+        if (item.kind === 'tea') {
+          if (p.hp >= 100) continue;
+          p.hp = Math.min(100,p.hp+PICKUPS.tea.heal);
+        } else {
+          const open = [0,1,2,3].filter(k => p.stock[k] < GRENADES[k].max);
+          if (!open.length) continue;
+          const kind = open[Math.floor(Math.random()*open.length)];
+          p.stock[kind]++;
+          p.cash = Math.min(MAX_CASH,p.cash+100);
+        }
+        item.readyAt = this.time + PICKUPS[item.kind].respawn;
+        this.event('pick',{ to:p.id, item:index, kind:item.kind });
+        break;
+      }
+    }
+  }
+
+  botShop(p) {
+    const T = p.team ? p.team === 'T' : p.skin % 2 === 0;
+    const allowed = i => !(this.mode === 'bomb' && WEAPONS[i].team && WEAPONS[i].team !== p.team);
+    const want = i => p.cash >= WEAPONS[i].price && allowed(i) && p.primary !== i;
+    const bomb = this.mode === 'bomb';
+    if (p.primary < 0 || (p.primary < 14 && p.cash > 3500)) {
+      const roll = Math.random();
+      const options = [
+        roll < .14 && p.skill > .5 ? 21 : -1, roll < .22 ? 20 : -1, T ? 16 : 17, T ? 14 : 15, 24*(roll > .97), 25*(roll > .93),
+        13*(roll < .4), 11, T ? 9 : 10, 7,
+      ].filter(i => i > 0 && want(i));
+      // Keep enough for armor when we can.
+      const pick = options.find(i => p.cash - WEAPONS[i].price >= (bomb ? 650 : 0)) ?? options[0];
+      if (pick !== undefined) this.buy(p.id,'weapon',pick);
+    }
+    if (p.cash >= 1000 && !p.helmet) this.buy(p.id,'equip','vesthelm');
+    else if (p.cash >= 650 && p.armor < 100) this.buy(p.id,'equip','vest');
+    if (p.primary < 0 && p.cash >= 650 && Math.random() < .6) this.buy(p.id,'weapon',4);
+    if (p.cash >= 300) this.buy(p.id,'equip','he');
+    if (p.cash >= 400 && Math.random() < .6) this.buy(p.id,'equip','flash');
+    if (p.cash >= 300 && Math.random() < .35) this.buy(p.id,'equip','smoke');
+    if (!T && bomb && p.cash >= 200 && Math.random() < .7) this.buy(p.id,'equip','kit');
+  }
+
+  botInput(p) {
+    if (this.time < p.botThink) return;
+    p.botThink = this.time + .1;
+    const map = this.map;
+    const eye = [p.x,p.y+eyeHeight(p),p.z];
+    const blind = p.flashUntil > this.time;
+    let target, best = Infinity;
+    if (!blind) {
+      for (const q of this.players.values()) {
+        if (q === p || q.hp <= 0 || (p.team && q.team === p.team)) continue;
+        const dist = Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z);
+        if (dist > 40) continue;
+        const ahead = Math.cos(wrapAngle(Math.atan2(q.x-p.x,-(q.z-p.z))-p.yaw));
+        if (ahead < -.2 && dist > 6 && q.id !== p.targetId) continue;
+        const head = [q.x,q.y+(q.crouch ? 1.05 : 1.45),q.z];
+        if (!lineOfSight(map,eye,head) || smokeBlocks(this.smokes,eye,head)) continue;
+        const score = dist - (q.id === p.targetId ? 6 : 0);
+        if (score < best) { best = score; target = q; }
+      }
+    }
+    const input = { yaw:p.input.yaw ?? p.yaw, pitch:p.input.pitch ?? 0, forward:0, side:0, weapon:p.weapon,
+      presses:p.presses, crouch:false, scope:0, grenadeType:p.grenadeType };
+    const turn = (goal, rate) => { input.yaw = input.yaw + clamp(wrapAngle(goal-input.yaw),-rate,rate); };
+    const loaded = i => i >= 0 && (p.ammo[i] > 0 || p.reserve[i] > 0);
+    if (target) {
+      if (p.targetId !== target.id) {
+        p.targetId = target.id;
+        p.reactAt = this.time + .22 + (1-p.skill)*.5;
+        p.aimError = (.25 + (1-p.skill)*.35) * (Math.random() < .5 ? -1 : 1);
+      }
+      p.lastSeen = { x:target.x, z:target.z, at:this.time };
+      // Call out which site is under attack so the other guards rotate.
+      if (this.mode === 'bomb' && p.team === 'CT') {
+        for (const [key,[sx,sz]] of Object.entries(this.map.sites)) {
+          if (Math.hypot(target.x-sx,target.z-sz) < 20 && this.ctAlert?.site !== key) { this.ctAlert = { site:key, at:this.time }; this.event('callout',{ site:key, by:p.id }); }
+        }
+      }
+      const dx = target.x-p.x, dz = target.z-p.z, flat = Math.hypot(dx,dz);
+      const aimY = target.y + (target.crouch ? 1.05 : 1.35) + (p.skill > .7 && Math.random() < .3 ? .4 : 0) - eye[1];
+      p.aimError *= .72 - p.skill*.2;
+      const wobble = (Math.random()-.5)*.09*(1.15-p.skill);
+      const goalYaw = Math.atan2(dx + (target.vx || 0)*.08, -(dz + (target.vz || 0)*.08)) + p.aimError + wobble;
+      turn(goalYaw, 1.1 + p.skill*1.6);
+      input.pitch = Math.atan2(aimY, flat) + p.aimError*.3;
+      const off = Math.abs(wrapAngle(goalYaw - input.yaw));
+      input.weapon = loaded(p.primary) ? p.primary : loaded(p.secondary) ? p.secondary : KNIFE;
+      if (flat < 2 && !loaded(p.primary) && !loaded(p.secondary)) input.weapon = KNIFE;
+      const w = WEAPONS[input.weapon];
+      const sniping = w.cls === 'sniper';
+      input.scope = sniping && flat > 7 ? 1 : 0;
+      const ready = !w.scopedSpread || !sniping || p.scoped;
+      input.fire = this.time >= p.reactAt && ready && off < .09 + Math.atan2(.45,flat) && flat < w.range*.92;
+      // Semi-automatic guns need separate clicks.
+      if (!w.auto && input.fire) { input.fire = false; if (p.nextShot <= this.time) input.presses = [p.presses[0]+1,p.presses[1],p.presses[2],p.presses[3] || 0]; }
+      if (this.time > (p.strafeUntil || 0)) {
+        p.strafeUntil = this.time + .5 + Math.random()*.9;
+        p.strafe = Math.random() < .5 ? -1 : 1;
+      }
+      input.side = sniping && flat > 15 ? 0 : p.strafe;
+      input.forward = flat > (sniping ? 24 : 13) ? 1 : flat < 4.5 ? -1 : 0;
+      // CS habit: stop or crouch for accurate rifle shots at range.
+      if (w.cls === 'rifle' && flat > 14 && p.skill > .5) { input.side = 0; input.crouch = p.skill > .75; }
+      input.crouch ||= sniping && flat > 15 && p.skill > .45;
+      input.jump = !sniping && p.skill > .6 && Math.random() < .02;
+      const he = p.stock[0] ? 0 : p.stock[1] ? 1 : -1;
+      if (he >= 0 && !p.reloadAt && flat > 6 && flat < 17 && Math.random() < .014 + p.skill*.01) {
+        input.weapon = GRENADE_HAND; input.grenadeType = he; input.fire = false;
+        input.presses = [p.presses[0]+1,p.presses[1],p.presses[2],p.presses[3] || 0];
+        input.pitch = clamp(.06 + flat*.018,.08,.5);
+      }
+      p.path = null;
+    } else {
+      p.targetId = null;
+      input.weapon = loaded(p.primary) ? p.primary : loaded(p.secondary) ? p.secondary : KNIFE;
+      const w = WEAPONS[input.weapon];
+      input.reload = !w.melee && p.ammo[input.weapon] < w.capacity*.5 && p.reserve[input.weapon] > 0;
+      const objective = this.mode === 'bomb' ? this.botObjective(p) : null;
+      if (objective) {
+        const dist = Math.hypot(objective.x-p.x,objective.z-p.z);
+        if (objective.action && dist < (objective.reach || 1)) {
+          input.use = true;
+          input.pitch = -.5;
+          p.path = null;
+          p.input = input;
+          p.botX = p.x; p.botZ = p.z;
+          return;
+        }
+        if (dist < (objective.hold || 0)) {
+          // Hold an angle towards where enemies come from, sweeping a little.
+          if (objective.watch) turn(Math.atan2(objective.watch[0]-p.x,-(objective.watch[1]-p.z))+Math.sin(this.time*.6+p.skin)*.35,.5);
+          else input.yaw += Math.sin(this.time*.7 + p.skin)*.12;
+          input.crouch = p.skill > .6 && p.team === 'CT';
+          input.pitch = 0;
+          input.walk = true;
+          p.path = null;
+          p.input = input;
+          return;
+        }
+        const key = `${Math.round(objective.x/2)},${Math.round(objective.z/2)}`;
+        if (key !== p.goalKey) { p.goalKey = key; p.path = null; }
+      }
+      if (!p.path || this.time > p.repathAt || p.pathIndex >= p.path.length) {
+        let goal = objective;
+        const tea = this.items.filter(item => item.kind === 'tea' && item.readyAt <= this.time && item.y < .5);
+        if (goal) { /* Bomb-mode objective chosen above. */ }
+        else if (p.hp < 55 && tea.length) goal = tea.sort((a,b) => Math.hypot(a.x-p.x,a.z-p.z)-Math.hypot(b.x-p.x,b.z-p.z))[0];
+        else if (p.lastSeen && this.time-p.lastSeen.at < 5) goal = p.lastSeen;
+        else {
+          const others = [...this.players.values()].filter(q => q !== p && q.hp > 0 && (!p.team || q.team !== p.team));
+          if (others.length && Math.random() < .7) goal = others[Math.floor(Math.random()*others.length)];
+          else goal = { x:(Math.random()*2-1)*(map.size-3), z:(Math.random()*2-1)*(map.size-3) };
+        }
+        p.path = findPath(map,[p.x,p.z],[goal.x,goal.z]);
+        p.pathIndex = 0;
+        p.repathAt = this.time + 1.2 + Math.random();
+      }
+      let waypoint = p.path[p.pathIndex];
+      while (waypoint && Math.hypot(waypoint[0]-p.x,waypoint[1]-p.z) < .7) waypoint = p.path[++p.pathIndex];
+      if (waypoint) {
+        turn(Math.atan2(waypoint[0]-p.x,-(waypoint[1]-p.z)),.75);
+        input.pitch *= .5;
+        input.forward = 1;
+        const moved = Math.hypot(p.x-(p.botX ?? p.x),p.z-(p.botZ ?? p.z));
+        p.stuck = moved < .05 ? (p.stuck || 0)+1 : 0;
+        if (p.stuck > 4) { input.jump = true; input.side = Math.random() < .5 ? -1 : 1; p.repathAt = this.time + .4; }
+      } else p.repathAt = 0;
+    }
+    p.input = input;
+    p.botX = p.x;
+    p.botZ = p.z;
+  }
+
+  botObjective(p) {
+    const bomb = this.bomb;
+    if (this.phase === 'freeze' || this.phase === 'warmup') return null;
+    const hash = [...p.id].reduce((sum,c) => sum + c.charCodeAt(0),0);
+    const jitter = k => ((hash*(k+3)*7919) % 100)/100 - .5;
+    const map = this.map;
+    // Follow a route (e.g. long A or tunnels) waypoint by waypoint, then the site.
+    const travel = (site) => {
+      if (!p.route) {
+        const routes = map.routes?.[site] || [];
+        p.route = (routes[Math.floor(Math.random()*routes.length)] || []).slice();
+      }
+      while (p.route.length && Math.hypot(p.route[0][0]-p.x,p.route[0][1]-p.z) < 2.4) p.route.shift();
+      if (p.route.length) return { x:p.route[0][0], z:p.route[0][1] };
+      const rect = map.sites[site];
+      return { x:rect[0]+jitter(5)*rect[2]*.6, z:rect[1]+jitter(6)*rect[3]*.6, hold:2 };
+    };
+    if (p.team === 'T') {
+      if (bomb.s === 'carried' && bomb.by === p.id) {
+        if (siteAt(map,p.x,p.z) === this.botSite) return { x:p.x, z:p.z, action:'plant', reach:9 };
+        const step = travel(this.botSite);
+        delete step.hold;
+        return step;
+      }
+      if (bomb.s === 'dropped') {
+        const ts = [...this.players.values()].filter(q => q.team === 'T' && q.hp > 0);
+        const nearest = ts.sort((a,b) => Math.hypot(a.x-bomb.x,a.z-bomb.z)-Math.hypot(b.x-bomb.x,b.z-bomb.z))[0];
+        if (nearest === p) return { x:bomb.x, z:bomb.z };
+      }
+      if (bomb.s === 'planted') return { x:bomb.x+jitter(3)*8, z:bomb.z+jitter(4)*8, hold:2.5 };
+      return travel(this.botSite);
+    }
+    if (bomb.s === 'planted') return { x:bomb.x, z:bomb.z, action:'defuse', reach:1.4 };
+    const alert = this.ctAlert && this.time-this.ctAlert.at < 25 ? this.ctAlert.site : null;
+    if (alert && p.holdSite !== alert && map.holds?.[alert]) {
+      const spots = map.holds[alert];
+      p.hold = spots[(hash+this.round) % spots.length];
+      p.holdSite = alert;
+      p.watch = null;
+    }
+    if (!p.hold) {
+      const holds = map.holds ? [...(map.holds.A || []),...(map.holds.B || []),...(map.holds.mid || [])] : null;
+      if (holds?.length) {
+        p.hold = holds[(hash+this.round*3) % holds.length];
+        p.holdSite = Object.keys(map.holds).find(k => map.holds[k].includes(p.hold));
+      }
+      else { const keys = Object.keys(map.sites); const s = map.sites[keys[hash % keys.length]]; p.hold = [s[0]+jitter(7)*9,s[1]+jitter(8)*9]; }
+    }
+    // Watch the nearest entrance on the way from the enemy spawn.
+    if (!p.watch) {
+      const entries = Object.values(map.routes || {}).flatMap(list => list.map(r => r[r.length-1]));
+      p.watch = entries.sort((a,b) => Math.hypot(a[0]-p.hold[0],a[1]-p.hold[1])-Math.hypot(b[0]-p.hold[0],b[1]-p.hold[1]))[0] || null;
+    }
+    return { x:p.hold[0], z:p.hold[1], hold:1.5, watch:p.watch };
+  }
+
+  teamSize(team, aliveOnly = false) {
+    let n = 0;
+    for (const p of this.players.values()) if (p.team === team && (!aliveOnly || p.hp > 0)) n++;
+    return n;
+  }
+
+  startRound(fresh = false) {
+    for (let guard=0;guard<8;guard++) {
+      const t = this.teamSize('T'), ct = this.teamSize('CT');
+      if (Math.abs(t-ct) <= 1) break;
+      const from = t > ct ? 'T' : 'CT';
+      const bot = [...this.players.values()].find(p => p.bot && p.team === from);
+      if (!bot) break;
+      bot.team = from === 'T' ? 'CT' : 'T';
+      bot.primary = -1; bot.secondary = this.defaultPistol(bot); bot.stock = [0,0,0,0];
+    }
+    this.round++;
+    this.grenades = [];
+    this.rockets = [];
+    this.smokes = [];
+    this.drops = [];
+    for (const item of this.items) item.readyAt = 0;
+    if (fresh) {
+      this.round = 1;
+      this.score = { T:0, CT:0 };
+      this.lossStreak = { T:0, CT:0 };
+    }
+    this.phase = 'freeze';
+    this.phaseEnds = this.time + BOMB.freeze;
+    for (const p of this.players.values()) {
+      if (fresh) { this.resetLoadout(p); p.kills = 0; p.deaths = 0; }
+      else if (p.hp <= 0) { p.primary = -1; p.secondary = this.defaultPistol(p); p.stock = [0,0,0,0]; p.armor = 0; p.helmet = false; p.kit = false; }
+      this.spawn(p);
+    }
+    const ts = [...this.players.values()].filter(p => p.team === 'T');
+    const carrier = ts.find(p => !p.bot) && Math.random() < .5 ? ts.find(p => !p.bot) : ts[Math.floor(Math.random()*ts.length)];
+    this.bomb = carrier ? { s:'carried', by:carrier.id } : { s:'none' };
+    this.botSite = Math.random() < .5 ? 'A' : 'B';
+    this.ctAlert = null;
+    this.phase = 'freeze';
+    this.phaseEnds = this.time + BOMB.freeze;
+    this.event('round',{ n:this.round });
+  }
+
+  endRound(winner, reason) {
+    if (this.phase !== 'live') return;
+    this.score[winner]++;
+    const loser = winner === 'T' ? 'CT' : 'T';
+    this.lossStreak[winner] = 0;
+    // CS 1.6 money: 3250 for a win (3500 for the bomb), 1400 rising by 500 per loss in a row.
+    const lossBonus = 1400 + this.lossStreak[loser]*500;
+    this.lossStreak[loser] = Math.min(4,this.lossStreak[loser]+1);
+    for (const p of this.players.values()) {
+      const bonus = p.team === winner ? (reason === 'defuse' || reason === 'explode' ? 3500 : 3250)
+        : lossBonus + (loser === 'T' && this.bomb.planted ? 800 : 0);
+      p.cash = Math.min(MAX_CASH,p.cash+bonus);
+      p.act = 0;
+    }
+    this.event('roundend',{ winner, reason, score:{ ...this.score } });
+    if (this.score[winner] >= this.rules.rounds) {
+      this.phase = 'over';
+      this.phaseEnds = this.time + 9;
+      this.event('matchend',{ winner, score:{ ...this.score } });
+    } else {
+      this.phase = 'post';
+      this.phaseEnds = this.time + BOMB.post;
+    }
+  }
+
+  bombStep(dt) {
+    const bomb = this.bomb;
+    const teamsReady = this.teamSize('T') > 0 && this.teamSize('CT') > 0;
+    if (this.phase === 'warmup') {
+      this.phaseEnds = this.time + 1;
+      if (teamsReady) this.startRound(true);
+      return;
+    }
+    if (!teamsReady) {
+      this.phase = 'warmup';
+      this.bomb = { s:'none' };
+      for (const p of this.players.values()) if (p.hp <= 0) p.respawnAt = this.time + 1;
+      this.event('warmup',{});
+      return;
+    }
+    if (this.phase === 'freeze' && this.time >= this.phaseEnds) {
+      this.phase = 'live';
+      this.liveStart = this.time;
+      this.phaseEnds = this.time + BOMB.round;
+      this.event('live',{});
+    }
+    if ((this.phase === 'post' || this.phase === 'over') && this.time >= this.phaseEnds) {
+      this.startRound(this.phase === 'over');
+      return;
+    }
+    if (this.phase !== 'live') return;
+    for (const p of this.players.values()) if (p.hp <= 0) p.act = 0;
+    if (bomb.s === 'dropped') {
+      for (const p of this.players.values()) {
+        if (p.team === 'T' && p.hp > 0 && Math.hypot(p.x-bomb.x,p.z-bomb.z) < 1 && Math.abs(p.y-bomb.y) < 1.2) {
+          this.bomb = { s:'carried', by:p.id };
+          this.event('bombpick',{ to:p.id });
+          break;
+        }
+      }
+    } else if (bomb.s === 'carried') {
+      const p = this.players.get(bomb.by);
+      if (!p) this.bomb = { s:'dropped', x:this.map.tSpawns[0][0], y:0, z:this.map.tSpawns[0][1] };
+      else {
+        const site = siteAt(this.map,p.x,p.z);
+        if (p.input.use && site && p.ground && p.hp > 0) {
+          p.act += dt/BOMB.plant;
+          if (p.act >= 1) {
+            p.act = 0;
+            this.bomb = { s:'planted', x:p.x, y:p.y, z:p.z, site, at:this.time+BOMB.timer, by:p.id, planted:true };
+            p.cash = Math.min(MAX_CASH,p.cash+300);
+            this.event('planted',{ site, by:p.id, name:p.name });
+          }
+        } else p.act = 0;
+      }
+    } else if (bomb.s === 'planted') {
+      let defuser = null;
+      for (const p of this.players.values()) {
+        const near = p.team === 'CT' && p.hp > 0 && p.input.use && Math.hypot(p.x-bomb.x,p.z-bomb.z) < 1.6 && Math.abs(p.y-bomb.y) < 1.4;
+        if (near && (!defuser || p.act > defuser.act)) defuser = p;
+        else if (p.team === 'CT') p.act = 0;
+      }
+      if (defuser) {
+        defuser.act += dt/(defuser.kit ? BOMB.kit : BOMB.defuse);
+        if (defuser.act >= 1) {
+          defuser.act = 0;
+          defuser.cash = Math.min(MAX_CASH,defuser.cash+300);
+          this.bomb = { ...bomb, s:'defused' };
+          this.event('defused',{ by:defuser.id, name:defuser.name });
+          this.endRound('CT','defuse');
+          return;
+        }
+      }
+      if (this.time >= bomb.at) {
+        this.bomb = { ...bomb, s:'exploded' };
+        this.event('bombboom',{ x:bomb.x, y:bomb.y, z:bomb.z });
+        for (const p of this.players.values()) {
+          const d = Math.hypot(p.x-bomb.x,p.y-bomb.y,p.z-bomb.z);
+          if (p.hp > 0 && d < BOMB.radius) { p.shieldUntil = 0; this.hurt(p,null,Math.round(300*(1-d/BOMB.radius)),{ w:-2, blast:true }); }
+        }
+        this.endRound('T','explode');
+        return;
+      }
+    }
+    const aliveT = this.teamSize('T',true), aliveCT = this.teamSize('CT',true);
+    if (!aliveCT) this.endRound('T','elim');
+    else if (!aliveT && this.bomb.s !== 'planted') this.endRound('CT','elim');
+    else if (this.time >= this.phaseEnds && this.bomb.s !== 'planted') this.endRound('CT','time');
+  }
+
+  step(dt, now = Date.now()) {
+    if (this.closed) return;
+    if (this.rules.closes && now >= this.rules.closes) {
+      this.closed = true;
+      this.events = [];
+      this.grenades = [];
+      return;
+    }
+    this.time += dt;
+    this.events = this.events.filter(e => e.time > this.time - (e.type === 'frag' ? 8 : .7));
+    this.drops = this.drops.filter(d => this.mode === 'bomb' || this.time-d.at < 40);
+    if (this.resetAt) {
+      if (this.time < this.resetAt) return;
+      this.ends = this.time + this.rules.minutes * 60;
+      this.resetAt = 0;
+      this.round++;
+      for (const item of this.items) item.readyAt = 0;
+      this.drops = [];
+      for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, hp: 0 });
+      for (const p of this.players.values()) { this.resetLoadout(p); this.spawn(p); }
+    }
+    for (const p of this.players.values()) {
+      if (p.hp <= 0) {
+        if (p.respawnAt <= this.time) this.spawn(p);
+        continue;
+      }
+      if (p.bot) this.botInput(p);
+      let input = p.bot || p.lastInput + 0.38 > this.time ? p.input : { yaw: p.yaw, pitch: p.pitch, weapon: p.weapon, crouch:p.crouch };
+      const frozen = this.mode === 'bomb' && (this.phase === 'freeze' || p.act > 0);
+      if (frozen) input = { ...input, forward:0, side:0, jump:false, fire:false, presses:p.presses };
+      const presses = input.presses || p.presses;
+      const firePressed = presses[0] > p.presses[0];
+      const jumpPressed = presses[1] > p.presses[1];
+      const reloadPressed = presses[2] > p.presses[2];
+      const dropPressed = (presses[3] || 0) > (p.presses[3] || 0);
+      p.presses = presses;
+      p.slow = p.iceUntil > this.time;
+      const chosen = input.weapon ?? p.weapon;
+      if (p.weapon !== chosen && canUse(p,chosen)) {
+        p.reloadAt = 0;
+        p.weapon = chosen;
+        p.scoped = 0;
+        p.nextShot = Math.max(p.nextShot,this.time+(chosen === GRENADE_HAND ? .35 : .45));
+      }
+      if (!canUse(p,p.weapon)) p.weapon = p.primary >= 0 ? p.primary : p.secondary >= 0 ? p.secondary : KNIFE;
+      if (input.grenadeType !== undefined && p.stock[input.grenadeType]) p.grenadeType = input.grenadeType;
+      const w = WEAPONS[p.weapon];
+      p.scoped = w.scope && !p.reloadAt ? Math.min(w.scope.length,input.scope || 0) : 0;
+      p.speedScale = w.speed/250*(p.scoped ? .62 : 1);
+      move(p, jumpPressed ? { ...input,jump:true } : input, this.map, dt);
+      if (dropPressed) this.dropWeapon(p,p.weapon);
+      this.pickupWeapons(p);
+      p.recoil = Math.max(0,(p.recoil || 0) - dt*(input.fire ? .09 : .32));
+      if (p.reloadAt && this.time >= p.reloadAt) {
+        const need = w.capacity - p.ammo[p.weapon];
+        const take = Math.min(need,p.reserve[p.weapon]);
+        p.ammo[p.weapon] += take;
+        p.reserve[p.weapon] -= take;
+        p.reloadAt = 0;
+      }
+      const canReload = !w.melee && p.weapon !== GRENADE_HAND && p.reserve[p.weapon] > 0 && p.ammo[p.weapon] < w.capacity;
+      if ((input.reload || reloadPressed || p.ammo[p.weapon] === 0) && !p.reloadAt && canReload) {
+        p.reloadAt = this.time+w.reload;
+        p.scoped = 0;
+      }
+      const trigger = w.auto ? (input.fire || firePressed) : firePressed;
+      if (trigger && p.nextShot <= this.time && !p.reloadAt) {
+        if (p.weapon === GRENADE_HAND) { if (p.stock[p.grenadeType]) { this.toss(p,p.grenadeType); p.nextShot = this.time + .6; } }
+        else if (w.melee) this.slash(p,w);
+        else if (p.ammo[p.weapon] > 0) {
+          if (w.rocket) this.launch(p,w); else this.shoot(p,w);
+        } else if (firePressed) { this.event('dry',{ from:p.id, w:p.weapon }); p.nextShot = this.time + .25; }
+      }
+    }
+    this.projectiles(dt);
+    this.rocketStep(dt);
+    this.pickups();
+    if (this.mode === 'bomb') {
+      this.bombStep(dt);
+      this.ends = this.phaseEnds;
+      return;
+    }
+    if (this.time >= this.ends || [...this.players.values()].some(p => p.kills >= this.rules.frags)) {
+      this.resetAt = this.time + 7;
+      this.grenades = [];
+    }
+  }
+
+  snapshot() {
+    const f = value => Math.round(value * 1000) / 1000;
+    return { t:f(this.time), ends:this.ends, reset:this.resetAt, round:this.round, closed:this.closed,
+      p: [...this.players.values()].map(p => ({ id:p.id,n:p.name,hero:p.hero,av:p.avatar,skin:p.skin,bot:p.bot,
+        x: f(p.x), y: f(p.y), z: f(p.z), yaw: f(p.yaw), pitch: f(p.pitch), vx:f(p.vx), vz:f(p.vz), vy: f(p.vy), ground: p.ground,
+        c:p.crouch, hp:p.hp, ar:Math.round(p.armor || 0), hm:p.helmet, kit:p.kit, k:p.kills, d:p.deaths,
+        w:p.weapon, a:p.ammo[p.weapon], res:p.reserve[p.weapon] ?? 0, pri:p.primary, sec:p.secondary,
+        cash:p.cash, stock:[...p.stock], gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
+        rc:f(p.recoil || 0), sc:p.scoped, team:p.team, act:f(p.act || 0), wait:p.waiting, reload: p.reloadAt, s: p.spawnSeq, respawn: p.respawnAt, ack: p.input.seq || 0 })),
+      n: this.grenades.map(({ id, kind, x, y, z }) => ({ id, kind, x:f(x), y:f(y), z:f(z) })), e:this.events,
+      rk: this.rockets.map(({ id, x, y, z, dx, dy, dz }) => ({ id, x:f(x), y:f(y), z:f(z), dx:f(dx), dy:f(dy), dz:f(dz) })),
+      sm: this.smokes.map(({ id, x, y, z, r, born, until }) => ({ id, x:f(x), y:f(y), z:f(z), r, born:f(born), until:f(until) })),
+      dr: this.drops.map(({ id, w, x, y, z }) => ({ id, w, x:f(x), y:f(y), z:f(z) })),
+      u: this.items.map(item => item.readyAt <= this.time ? 1 : 0),
+      mode:this.mode, buy:this.canBuy(),
+      ...(this.mode === 'bomb' && { phase:this.phase, score:this.score,
+        bomb:{ s:this.bomb.s, by:this.bomb.by, site:this.bomb.site, at:this.bomb.at,
+          x:this.bomb.x === undefined ? undefined : f(this.bomb.x), y:this.bomb.y === undefined ? undefined : f(this.bomb.y), z:this.bomb.z === undefined ? undefined : f(this.bomb.z) } }),
+    };
+  }
+}

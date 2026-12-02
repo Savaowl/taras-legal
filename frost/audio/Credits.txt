@@ -1,0 +1,19 @@
+Music: Jingle Bells, Kevin MacLeod (incompetech.com), Creative Commons Attribution. Source: https://incompetech.com/music/royalty-free/mp3-royaltyfree/Jingle%20Bells.mp3
+Licensing: https://incompetech.com/music/royalty-free/licenses/ . Converted to Ogg for streaming.
+Counter-Strike sound effects (Valve). Source files from https://luxserv.ge/cstrike/sound/weapons/ . Converted to Ogg Vorbis.
+citrus.ogg — ak47-1.wav
+snowgun.ogg — m3-1.wav
+carol.ogg — deagle-1.wav
+ice.ogg — awp1.wav
+lights.ogg — m249-1.wav
+salute.ogg — hegrenade-1.wav
+flash.ogg — flashbang-1.wav
+frost.ogg — sg_explode.wav
+
+Lobby music: "Shchedryk" by Mykola Leontovych (1916, public domain), original synthesized arrangement made for Frost Frag. shchedryk.ogg
+
+Sound effects (deaths, hurt, efforts, footsteps on snow, swooshes, shell casings, punches, stingers, glass, coin, lever):
+"Oculus Audio Pack 1" from Meta Open Sound (github.com/facebookincubator/Meta-open-sound), licensed CC BY 4.0
+(https://creativecommons.org/licenses/by/4.0/). Converted to mono Ogg and renamed. Files: audio/fx/* except v_*.
+Voice lines audio/fx/v_*.ogg: "Voiceover Pack" by Kenney (www.kenney.nl), CC0 1.0.
+Lobby music piano: Meta Piano samples from Meta Open Sound, CC0 1.0.
