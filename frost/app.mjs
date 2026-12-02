@@ -1336,9 +1336,13 @@ async function sendInput(current) {
   if (current.sending) return;
   current.sending = true;
   const input = { ...controls(true), seq:++current.seq };
+  const sentAt = performance.now();
   try {
     const response = await fetch(endpoint(current,'input'),{ method:'POST',headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${current.token}` },
       body:JSON.stringify(input),signal:AbortSignal.timeout(3000) });
+    // Round trip of one input request: what players feel as ping.
+    const rtt = performance.now()-sentAt;
+    current.ping = current.ping ? current.ping*.8+rtt*.2 : rtt;
     if (response.status === 404 && session === current) exit('Кімната закрилась. Створи нову або введи актуальний код.');
   } catch {
     if (session === current && current.lastFrame + 3 < clock) showPause('Відновлюємо з’єднання…');
@@ -1616,7 +1620,7 @@ function updateHud() {
   display('clock',`${String(Math.floor(rem/60)).padStart(2,'0')}:${String(rem%60).padStart(2,'0')}`);
   $('clock').parentElement.classList.toggle('ending',rem <= 20);
   display('round-label',state.mode === 'bomb' ? `ЗАКЛАДКА БОМБИ · РАУНД ${state.round}` : `DEATHMATCH · РАУНД ${state.round}`);
-  display('live-count',session.room ? `${state.p.length} / ${MAX_PLAYERS}` : `${state.p.length} гравців`);
+  display('live-count',session.room ? `${state.p.length} / ${MAX_PLAYERS}${session.ping ? ` · ${Math.round(session.ping)} мс` : ''}` : `${state.p.length} гравців`);
   display('frags',you.k);
   display('frag-target',`/${session.rules.frags}`);
   display('deaths',you.d);
