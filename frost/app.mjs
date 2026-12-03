@@ -946,10 +946,19 @@ async function enterArena() {
   current.quietLock = false;
   enableSound();
   if (current.fallback || typeof canvas.requestPointerLock !== 'function') { activateFallback(); return; }
-  try { await canvas.requestPointerLock(); }
-  catch {
-    if (session === current) { current.fallback = true; activateFallback(); }
-  }
+  try { await canvas.requestPointerLock(); current.lockFails = 0; }
+  catch { if (session === current) lockRefused(current); }
+}
+// Chrome refuses the mouse for about a second after Esc. Only fall back to
+// drag-to-look after repeated refusals; until then a click simply retries.
+function lockRefused(current) {
+  // The promise rejection and the pointerlockerror event report the same refusal.
+  if (performance.now()-(current.refusedAt || 0) < 100) return;
+  current.refusedAt = performance.now();
+  current.lockFails = (current.lockFails || 0)+1;
+  if (current.lockFails >= 3) { current.fallback = true; activateFallback(); return; }
+  pause.hidden = true;
+  $('resume-hint').hidden = false;
 }
 $('resume').addEventListener('click',enterArena);
 
@@ -957,6 +966,8 @@ document.addEventListener('pointerlockchange', () => {
   if (!session) return;
   if (document.pointerLockElement === canvas) {
     freeAim = false;
+    session.fallback = false;
+    session.lockFails = 0;
     $('fallback-keys').hidden = true;
     pause.hidden = true;
     $('resume-hint').hidden = true;
@@ -968,8 +979,7 @@ document.addEventListener('pointerlockchange', () => {
 document.addEventListener('pointerlockerror', () => {
   if (!session) return;
   if (session.quietLock) { session.quietLock = false; return; }
-  session.fallback = true;
-  activateFallback();
+  lockRefused(session);
 });
 window.addEventListener('blur', () => {
   pointerDown = fireTap = jumpTap = reloadTap = dragAim = false;
@@ -999,6 +1009,10 @@ canvas.addEventListener('mousedown', event => {
     enterArena();
     return;
   }
+  if (freeAim && event.button === 0 && typeof canvas.requestPointerLock === 'function' && document.pointerLockElement !== canvas) {
+    session.quietLock = true;
+    try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* stay in drag mode */ }
+  }
   if (session?.you?.hp <= 0 && event.button === 0) session.spectate = (session.spectate || 0) + 1;
   if (!engaged()) return;
   event.preventDefault();
@@ -1015,12 +1029,22 @@ canvas.addEventListener('mousedown', event => {
     if (document.pointerLockElement === canvas && levels) {
       scoped = (scoped+1) % (levels.length+1);
       if (!playNamed(['zoom.wav'],.1)) tone(1800,1400,.04,.02,'square');
-    } else dragAim = true;
+    } else { dragAim = true; rightTap = { at:performance.now(), moved:0 }; }
   }
 });
+let rightTap = null;
+document.addEventListener('mousemove', event => { if (rightTap) rightTap.moved += Math.abs(event.movementX)+Math.abs(event.movementY); });
 window.addEventListener('mouseup', event => {
   if (event.button === 0) pointerDown = false;
-  if (event.button === 2) dragAim = false;
+  if (event.button === 2) {
+    dragAim = false;
+    const levels = WEAPONS[session?.you?.w]?.scope;
+    if (rightTap && levels && freeAim && performance.now()-rightTap.at < 320 && rightTap.moved < 8) {
+      scoped = (scoped+1) % (levels.length+1);
+      if (!playNamed(['zoom.wav'],.1)) tone(1800,1400,.04,.02,'square');
+    }
+    rightTap = null;
+  }
 });
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 document.addEventListener('keydown', event => {
