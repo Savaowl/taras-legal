@@ -1654,26 +1654,35 @@ export class Renderer {
     }
     this.blend(shadow,6);
     this.blend(glow,4);
-    // Smoke clouds: soft grey puffs that thicken, drift and fade out.
+    // Smoke clouds, CS-style: a dense grey dome rolls out of the grenade in ~2 s,
+    // churns slowly, hides everything behind it and thins away at the end.
     for (const sm of smokes) {
-      const age = stamp - (sm.seenAt ?? stamp);
-      const life = sm.until-sm.born, t = sm.t ?? 0;
-      const alpha = Math.min(1,t/1.2)*Math.min(1,(life-t)/3);
-      if (alpha <= 0) continue;
-      const puff = new Mesh();
+      const life = sm.until-sm.born, t = Math.max(0,sm.t ?? 0);
+      const fade = Math.min(1,(life-t)/3.5);
+      if (fade <= 0) continue;
+      const roll = 1-(1-Math.min(1,t/2.2))**3;          // ease-out growth
       const r = rng((sm.id*131)>>>0);
-      const grow = .5+.5*Math.min(1,t/1.5);
-      for (let i=0;i<26;i++) {
-        const a = r()*TAU, b = (r()-.35)*1.6, d = sm.r*.75*Math.sqrt(r())*grow;
-        const px = sm.x+Math.cos(a)*Math.cos(b)*d+Math.sin(stamp*.3+i)*.2;
-        const py = Math.max(.6,sm.y-.4+Math.sin(b)*d*.7+Math.sin(stamp*.2+i*2)*.15);
-        const pz = sm.z+Math.sin(a)*Math.cos(b)*d;
-        const shade = .62+r()*.12;
-        puff.sprite([px,py,pz],(1.9+r()*1.2)*grow,[shade,shade*1.02,shade*1.06],right,up);
+      const ground = sm.y-1.2;
+      const puffs = [];
+      for (let i=0;i<46;i++) {
+        const a0 = r()*TAU, spin = (r()-.5)*.12;
+        const lift = r(), reach = Math.sqrt(r());
+        const a = a0+stamp*spin;
+        const d = sm.r*.82*reach*roll*(1-lift*.35);
+        const h = .5+lift*(2.9*roll+.4);
+        const px = sm.x+Math.cos(a)*d+Math.sin(stamp*.23+i)*.18;
+        const py = ground+h+Math.sin(stamp*.31+i*1.7)*.12;
+        const pz = sm.z+Math.sin(a)*d+Math.cos(stamp*.19+i)*.18;
+        const size = (1.5+r()*1.1)*(.35+.65*roll)*(1+(1-fade)*.35);
+        const shade = .64+lift*.14+r()*.05;
+        puffs.push([px,py,pz,size,shade]);
       }
-      gl.uniform1f(this.uniform.uAlpha,alpha*.9);
+      // Back to front, so the alpha layers stack the right way.
+      puffs.sort((p,q) => ((q[0]-x)**2+(q[1]-y)**2+(q[2]-z)**2)-((p[0]-x)**2+(p[1]-y)**2+(p[2]-z)**2));
+      const puff = new Mesh();
+      for (const [px,py,pz,size,shade] of puffs) puff.sprite([px,py,pz],size,[shade,shade*1.01,shade*1.04],right,up);
+      gl.uniform1f(this.uniform.uAlpha,Math.min(1,t/.35)*fade*.97);
       this.blend(puff,7);
-      void age;
     }
     if (hand) {
       gl.clear(gl.DEPTH_BUFFER_BIT);
