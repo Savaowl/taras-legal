@@ -1392,6 +1392,50 @@ export class Match {
     return { x:p.hold[0], z:p.hold[1], hold:1.5, watch:p.watch };
   }
 
+  // Bomb mode: a player picks a side. Teams may differ by one at most; a bot on the
+  // chosen side moves over to make room. Mid-round the switch takes effect next round.
+  setTeam(id, team, auto = false) {
+    const p = this.players.get(id);
+    if (!p || this.mode !== 'bomb' || !TEAMS[team]) return { error:'Команду можна обрати лише в режимі бомби.' };
+    if (p.team === team) return { ok:true };
+    const other = team === 'T' ? 'CT' : 'T';
+    const bot = !auto && [...this.players.values()].reverse().find(q => q.bot && q.team === team);
+    const after = { [team]:this.teamSize(team)+1-(bot ? 1 : 0), [other]:this.teamSize(other)-1+(bot ? 1 : 0) };
+    if (!auto && after[team]-after[other] > 1) return { error:`У команді «${TEAMS[team].name}» вже більше гравців.` };
+    if (bot) this.moveTeam(bot,other,true);
+    this.moveTeam(p,team,auto);
+    return { ok:true };
+  }
+
+  moveTeam(p, team, quiet = false) {
+    if (this.bomb.s === 'carried' && this.bomb.by === p.id) {
+      this.bomb = { s:'dropped', x:p.x, y:p.y, z:p.z };
+      this.event('bombdrop',{ x:p.x, z:p.z });
+    }
+    p.team = team;
+    p.primary = p.primary >= 0 && WEAPONS[p.primary].team && WEAPONS[p.primary].team !== team ? -1 : p.primary;
+    if (p.secondary >= 0 && WEAPONS[p.secondary].team && WEAPONS[p.secondary].team !== team) p.secondary = this.defaultPistol(p);
+    if (p.kit && team === 'T') p.kit = false;
+    if (this.phase === 'live' || this.phase === 'post' || this.phase === 'over') {
+      if (p.hp > 0) { p.hp = 0; p.waiting = true; p.respawnAt = Infinity; }
+    } else this.spawn(p);
+    if (!quiet || !p.bot) this.event('teamswitch',{ to:p.id, n:p.name, team, auto:quiet ? 1 : 0 });
+  }
+
+  // Keeps both sides playable: an empty side or a gap of two and more takes a player
+  // from the bigger side (a bot first, otherwise whoever joined last).
+  balanceTeams() {
+    for (let guard=0;guard<8;guard++) {
+      const t = this.teamSize('T'), ct = this.teamSize('CT');
+      if (Math.abs(t-ct) <= 1 && (t > 0 && ct > 0 || t+ct < 2)) return;
+      const from = t > ct ? 'T' : 'CT';
+      const list = [...this.players.values()].filter(q => q.team === from);
+      const pick = list.reverse().find(q => q.bot) || list[0];
+      if (!pick) return;
+      this.moveTeam(pick,from === 'T' ? 'CT' : 'T',true);
+    }
+  }
+
   teamSize(team, aliveOnly = false) {
     let n = 0;
     for (const p of this.players.values()) if (p.team === team && (!aliveOnly || p.hp > 0)) n++;
@@ -1465,6 +1509,7 @@ export class Match {
   }
 
   bombStep(dt) {
+    if (this.phase === 'warmup' || this.phase === 'freeze') this.balanceTeams();
     const bomb = this.bomb;
     const teamsReady = this.teamSize('T') > 0 && this.teamSize('CT') > 0;
     if (this.phase === 'warmup') {

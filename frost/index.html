@@ -164,7 +164,7 @@
         <div class="hud-center">
           <p id="combat-note" class="combat-note" hidden></p>
           <ol id="weapon-slots" class="weapon-slots"></ol>
-          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
+          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span class="bomb-key"><kbd>M</kbd> Команда</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
         </div>
         <div class="hud-loadout">
           <div class="hud-card ammo" id="ammo-card">
@@ -187,7 +187,7 @@
     </div>
     <div id="pause" class="pause">
       <section class="pause-card" aria-label="Меню матчу">
-        <span class="eyebrow"><span class="spark"></span> DEATHMATCH</span>
+        <span class="eyebrow"><span class="spark"></span> <span id="pause-mode">DEATHMATCH</span></span>
         <h2 id="pause-title">У кімнаті</h2>
         <p id="pause-desc">Натисни «Грати», щоб захопити курсор.</p>
         <p id="match-rules" class="match-rules" hidden></p>
@@ -202,6 +202,12 @@
           <button id="copy" class="button outline" type="button">Скопіювати запрошення</button>
           <div><small>КОД КІМНАТИ</small><strong id="invite-code"></strong></div>
           <button id="copy-code" class="button outline" type="button">Скопіювати код</button>
+        </div>
+        <div id="team-pick" class="team-pick" hidden>
+          <small>КОМАНДА <kbd>M</kbd></small>
+          <button id="team-T" class="button outline team-T" type="button">За Грінчів</button>
+          <button id="team-CT" class="button outline team-CT" type="button">За Варту</button>
+          <p id="team-note" class="copy-status" role="status" hidden></p>
         </div>
         <p id="copy-status" class="copy-status" role="status" hidden></p>
         <button id="resume" class="button primary" type="button"><span>Грати</span><span aria-hidden="true">↗</span></button>
@@ -255,6 +261,7 @@
       <div><dt>Закласти / розмінувати бомбу</dt><dd><kbd>Утримуй E</kbd></dd></div>
       <div><dt>Вигляд від третьої особи</dt><dd><kbd>V</kbd></dd></div>
       <div><dt>Рахунок / пауза</dt><dd><kbd>Tab</kbd> <kbd>Esc</kbd></dd></div>
+      <div><dt>Змінити команду (бомба)</dt><dd><kbd>M</kbd></dd></div>
       <div><dt>Радіокоманди</dt><dd><kbd>Z</kbd> <kbd>X</kbd></dd></div>
     </dl>
     <label class="quality-row" for="quality">Якість графіки <select id="quality"><option value="high">Висока · світло й сяйво</option><option value="low">Швидка · для слабких ПК</option></select></label>

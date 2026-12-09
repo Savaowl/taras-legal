@@ -16,7 +16,7 @@ const roomButton = $('room-button');
 const modes = ['create','join','practice'];
 const tabs = modes.map(mode => $(mode+'-tab'));
 const keys = new Set();
-const motionCodes = new Set(['KeyW','KeyA','KeyS','KeyD','KeyG','KeyR','KeyB','KeyQ','KeyC','KeyE','KeyV','ShiftLeft','ShiftRight','Space','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
+const motionCodes = new Set(['KeyW','KeyA','KeyS','KeyD','KeyG','KeyR','KeyB','KeyQ','KeyC','KeyE','KeyV','ShiftLeft','ShiftRight','Space','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyM']);
 const ruleFields = [$('round-minutes'),$('round-frags'),$('room-until'),$('room-bots'),$('bot-skill'),$('game-mode'),$('round-wins')];
 const tokenFormat = new Intl.NumberFormat('uk-UA');
 // Inside Telegram the page is a Mini App. FROST_SERVER (set in config.js) points
@@ -1128,6 +1128,7 @@ document.addEventListener('keydown', event => {
   }
   if (event.code === 'KeyQ' && you && has(you,lastWeapon)) select(lastWeapon);
   if (event.code === 'KeyB') showShop();
+  if (event.code === 'KeyM' && session.state?.mode === 'bomb' && session.you) chooseTeam(session.you.team === 'T' ? 'CT' : 'T');
   if (event.code === 'KeyG') {
     if (weapon === KNIFE || weapon === GRENADE_HAND) denySound();
     else presses[3]++;
@@ -1378,6 +1379,28 @@ function combatNote(text) {
 }
 
 $('pause-shop').addEventListener('click',() => showShop());
+async function chooseTeam(team) {
+  const current = session;
+  if (!current?.state || current.state.mode !== 'bomb') return;
+  if (current.you?.team === team) { status('team-note',`Ти вже за «${TEAMS[team].name}».`); return; }
+  let result;
+  try {
+    if (current.simulation) { result = current.simulation.setTeam(current.id,team); receive(current.simulation.snapshot()); }
+    else result = await (await fetch(endpoint(current,'team'),{ method:'POST',headers:{ 'Content-Type':'application/json',Authorization:`Bearer ${current.token}` },
+      body:JSON.stringify({ team }),signal:AbortSignal.timeout(5000) })).json();
+  } catch { result = { error:'Сервер не відповів, спробуй ще раз.' }; }
+  if (session !== current) return;
+  if (result.ok) status('team-note',current.state.phase === 'live' ? `Перехід за «${TEAMS[team].name}» — зʼявишся в наступному раунді.` : `Тепер ти за «${TEAMS[team].name}».`);
+  else { status('team-note',result.error || 'Не вдалося змінити команду.'); denySound(); }
+}
+function syncTeamPick(state, you) {
+  const bomb = state?.mode === 'bomb' && !state.closed;
+  $('team-pick').hidden = !bomb;
+  if (!bomb) return;
+  for (const t of ['T','CT']) $('team-'+t).classList.toggle('active',you?.team === t);
+}
+$('team-T').addEventListener('click',() => chooseTeam('T'));
+$('team-CT').addEventListener('click',() => chooseTeam('CT'));
 // Closing the shop in any way (Esc, ×, B) returns straight to the match.
 function quickResume() {
   shopCursor.el.hidden = true;
@@ -1462,6 +1485,8 @@ function receive(state) {
   current.lastFrame = clock;
   $('resume').disabled = state.closed;
   $('pause-shop').disabled = state.closed;
+  syncTeamPick(state,you);
+  $('pause-mode').textContent = state.mode === 'bomb' ? 'ЗАКЛАДКА БОМБИ' : 'DEATHMATCH';
   if (state.closed && !current.finished) {
     current.finished = true;
     reportMatch(current);
@@ -1551,6 +1576,7 @@ function receive(state) {
     if (e.type === 'live') voice('war_go_go_go',.85);
     if (e.type === 'chat') showChat(e);
     if (e.type === 'egg') easterEgg(e,current);
+    if (e.type === 'teamswitch') combatNote(e.to === current.id ? `Ти тепер за «${TEAMS[e.team].name}»` : `${e.n} → «${TEAMS[e.team].name}»${e.auto ? ' (баланс)' : ''}`);
     if (e.type === 'shot' && e.from === current.id) bannerShots(e,current);
     if (e.type === 'hit' && e.hs) {
       const victim = state.p.find(p => p.id === e.to);
