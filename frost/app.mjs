@@ -1,6 +1,7 @@
 import { MAPS, WEAPONS, GRENADES, PICKUPS, DEFAULT_RULES, MAX_PLAYERS, roomRules, Match, STEP, move, eyeHeight, direction, lineOfSight, siteAt, TEAMS, BOMB, KNIFE, GRENADE_HAND, BUY_MENU, EQUIPMENT } from './arena.mjs';
 import { Renderer, scenic, firstPerson, preloadHeroes } from './render.mjs';
 import { HEROES, modelHeroes, playerHero } from './heroes.mjs';
+import { RADIO, RADIO_MENUS, itemPrice } from './arena.mjs';
 
 const $ = id => document.getElementById(id);
 const home = $('home');
@@ -803,15 +804,8 @@ $('room-form').addEventListener('submit', async event => {
     if (!response.ok) throw Error(data.error || 'Не вдалося підключитися.');
     start(data);
     const current = session;
-    const stream = new EventSource(`${API}/api/state?room=${data.room}&key=${data.token}`);
-    current.stream = stream;
-    stream.onmessage = event => { if (session === current) receive(JSON.parse(event.data)); };
-    stream.onerror = () => {
-      if (session !== current) return;
-      if (stream.readyState === EventSource.CLOSED) exit('З’єднання закрилось. Спробуй увійти знову.');
-      else if (current.lastFrame + 3 < clock) showPause('Відновлюємо з’єднання…');
-    };
-    current.tick = setInterval(() => sendInput(current),40);
+    current.joinedWith = { name:playerName(),hero,avatar:hero === 'custom' ? avatar : undefined,map,rules:configuration.rules };
+    openStream(current);
   } catch (error) {
     const text = error.name === 'TimeoutError' || error instanceof TypeError ? 'Сервер гри не відповідає. Перевір адресу кімнати.' : error.message;
     status('form-status',text);
@@ -820,6 +814,51 @@ $('room-form').addEventListener('submit', async event => {
     tabs.forEach(tab => { tab.disabled = false; });
   }
 });
+
+function openStream(current) {
+  const stream = new EventSource(`${API}/api/state?room=${current.room}&key=${current.token}`);
+  current.stream = stream;
+  stream.onmessage = event => { if (session === current) receive(JSON.parse(event.data)); };
+  stream.onerror = () => {
+    if (session !== current || current.stream !== stream) return;
+    if (stream.readyState === EventSource.CLOSED) reconnect(current);
+    else if (current.lastFrame + 3 < clock) showPause('Відновлюємо з’єднання…');
+  };
+  clearInterval(current.tick);
+  current.tick = setInterval(() => sendInput(current),40);
+}
+
+// Lost the room (network drop, server restart or sleep): come back to the same
+// room code by ourselves instead of throwing the player out to the lobby.
+async function reconnect(current) {
+  if (current.reconnecting || session !== current) return;
+  current.reconnecting = true;
+  clearInterval(current.tick);
+  current.stream?.close();
+  current.stream = null;
+  showPause('Зв’язок втрачено. Повертаємо тебе в кімнату…');
+  const until = Date.now()+90_000;
+  while (session === current && Date.now() < until) {
+    try {
+      const response = await fetch(API+'/api/room',{ method:'POST',headers:{ 'Content-Type':'application/json' },signal:AbortSignal.timeout(20000),
+        body:JSON.stringify({ action:'rejoin',code:current.room,token:current.token,...current.joinedWith,map:current.map,rules:current.rules }) });
+      const data = await response.json().catch(() => ({}));
+      if (session !== current) return;
+      if (response.ok) {
+        if (!data.resumed) { current.lastEvent = 0; current.seq = 0; }
+        Object.assign(current,{ id:data.id,token:data.token,room:data.room,map:data.map,rules:data.rules || current.rules });
+        current.reconnecting = false;
+        openStream(current);
+        showPause(data.resumed ? 'З’єднання відновлено.' : 'Ти знову в кімнаті '+data.room+'.');
+        return;
+      }
+      if (response.status === 410 || response.status === 409 || response.status === 400) { current.reconnecting = false; return exit(data.error || 'Не вдалося повернутися в кімнату.'); }
+    } catch { /* server asleep or offline: try again */ }
+    await new Promise(resolve => setTimeout(resolve,2500));
+  }
+  current.reconnecting = false;
+  if (session === current) exit('Не вдалося повернутися в кімнату. Спробуй увійти знову.');
+}
 
 function roundOrder(snapshot) {
   return [...snapshot.p].sort((a,b) => b.k-a.k || a.d-b.d || a.n.localeCompare(b.n,'uk'));
@@ -1048,7 +1087,9 @@ window.addEventListener('mouseup', event => {
 });
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 document.addEventListener('keydown', event => {
+  if (event.target === chatField) return;
   if (session && shop.open) { shopKey(event); return; }
+  if (session && engaged() && !event.repeat && chatKeys(event)) return;
   if (session && event.code === 'Escape' && !$('resume-hint').hidden && !shop.open) { showPause(); return; }
   if (!session || !engaged()) return;
   if (freeAim && event.code === 'Escape') { event.preventDefault(); showPause(); return; }
@@ -1165,9 +1206,13 @@ function blocked(info) {
   return '';
 }
 function priceOf(info) {
-  const { you } = session;
-  if (info.equip === 'vesthelm' && you.ar >= 100) return 350;
-  return info.price;
+  const { you, state } = session;
+  return itemPrice(info.weapon ? WEAPONS.indexOf(info.weapon) : info.equip,you,state.deal);
+}
+function priceText(info) {
+  const cost = priceOf(info);
+  if (cost === 0) return 'ПОДАРУНОК';
+  return cost < info.price && !(info.equip === 'vesthelm') ? `$${cost} −${session.state.deal.pct}%` : `$${cost}`;
 }
 function bar(label, value) {
   const row = document.createElement('div');
@@ -1184,7 +1229,7 @@ function showDetail(info) {
   title.textContent = info.name;
   const price = document.createElement('p');
   price.className = 'buy-price';
-  price.textContent = `$${priceOf(info)}`;
+  price.textContent = priceText(info);
   const about = document.createElement('p');
   about.textContent = info.detail || '';
   const parts = [title,price,about];
@@ -1203,6 +1248,8 @@ function renderBuy() {
   if (!shop.open || !session?.you) return;
   const { you, state } = session;
   display('shop-coins',tokenFormat.format(you.cash));
+  const deal = state.deal && WEAPONS[state.deal.w];
+  display('buy-deal',deal ? `BLACK FRIDAY · ${deal.name} −${state.deal.pct}% з кодом BLACK · 3 гранати — четверта в подарунок` : '');
   const cats = BUY_MENU.map((cat,i) => {
     const li = document.createElement('li');
     const button = document.createElement('button');
@@ -1231,7 +1278,8 @@ function renderBuy() {
     button.innerHTML = '<kbd></kbd><span></span><em></em>';
     button.querySelector('kbd').textContent = i+1;
     button.querySelector('span').textContent = info.name;
-    button.querySelector('em').textContent = reason || `$${cost}`;
+    button.querySelector('em').textContent = reason || priceText(info);
+    if (!reason && cost < info.price && info.equip !== 'vesthelm') button.classList.add('deal');
     button.addEventListener('click',() => buyEntry(entry));
     button.addEventListener('mouseenter',() => showDetail(info));
     button.addEventListener('focus',() => showDetail(info));
@@ -1255,7 +1303,7 @@ function chooseCategory(i) {
 }
 function updateShop() {
   if (!shop.open || !session?.you) return;
-  const key = [session.you.cash,session.you.pri,session.you.sec,...session.you.stock,session.you.ar,session.you.hm,session.you.kit,session.state.buy,buyCategory].join('/');
+  const key = [session.you.cash,session.you.pri,session.you.sec,...session.you.stock,session.you.ar,session.you.hm,session.you.kit,session.state.buy,session.state.deal?.w,buyCategory].join('/');
   if (session.shopKey === key) return;
   session.shopKey = key;
   renderBuy();
@@ -1372,7 +1420,7 @@ async function sendInput(current) {
     // Round trip of one input request: what players feel as ping.
     const rtt = performance.now()-sentAt;
     current.ping = current.ping ? current.ping*.8+rtt*.2 : rtt;
-    if (response.status === 404 && session === current) exit('Кімната закрилась. Створи нову або введи актуальний код.');
+    if (response.status === 404 && session === current) reconnect(current);
   } catch {
     if (session === current && current.lastFrame + 3 < clock) showPause('Відновлюємо з’єднання…');
   } finally { current.sending = false; }
@@ -1502,6 +1550,7 @@ function receive(state) {
       tone(110,45,.35,.06/(1+(at ? Math.hypot(you.x-at[0],you.z-at[1])*.1 : 0)),'sawtooth');
     }
     if (e.type === 'live') voice('war_go_go_go',.85);
+    if (e.type === 'chat') showChat(e);
     if (e.type === 'hit' && e.hs) {
       const victim = state.p.find(p => p.id === e.to);
       if (victim) headshotSound(.14/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12),e.helm && victim.hp > 0);
@@ -1712,10 +1761,13 @@ function updateHud() {
     }));
     session.feedSignature = signature;
   }
+  const showAwards = Boolean(state.aw && (state.reset || state.phase === 'over'));
+  if (showAwards) renderAwards(state); else if (!$('awards').hidden) { $('awards').hidden = true; session.awardsKey = ''; }
   const down = $('down');
-  down.hidden = !(state.reset || you.hp <= 0) || (state.mode === 'bomb' && state.phase !== 'warmup');
+  down.hidden = showAwards || !(state.reset || you.hp <= 0) || (state.mode === 'bomb' && state.phase !== 'warmup');
   if (!down.hidden) {
     if (state.reset) {
+      $('down-ad').hidden = true;
       const board = roundOrder(state);
       display('down-detail',`Новий раунд за ${Math.max(1,Math.ceil(state.reset-state.t))} с`);
       const lead = board[0];
@@ -1723,8 +1775,142 @@ function updateHud() {
     } else {
       display('down-detail',`Відродження за ${Math.max(1,Math.ceil(you.respawn-state.t))} с`);
       display('down-title','Тебе зафрагали');
+      // One ad-style line per death, the way the team's RSOC voiceovers sound.
+      const line = DEATH_ADS[(you.d*7+(session.id?.charCodeAt(0) || 0)) % DEATH_ADS.length];
+      const ad = $('down-ad');
+      if (ad.dataset.line !== line) { ad.dataset.line = line; ad.replaceChildren(line,Object.assign(document.createElement('b'),{ textContent:'Learn more →' })); }
+      ad.hidden = false;
     }
   }
+}
+
+// Chat (Y — everyone, U — team) and CS-style radio menus (Z, X).
+const chatField = $('chat-field');
+let chatTeam = false, radioMenu = null, radioTimer = 0;
+function chatKeys(event) {
+  if (radioMenu && /^Digit[1-9]$/.test(event.code)) {
+    const index = RADIO_MENUS[radioMenu][Number(event.code.slice(5))-1];
+    closeRadio();
+    event.preventDefault();
+    if (index !== undefined) sendChat({ radio:index });
+    return true;
+  }
+  if (RADIO_MENUS[event.code]) { event.preventDefault(); radioMenu === event.code ? closeRadio() : openRadio(event.code); return true; }
+  if (radioMenu && event.code === 'Escape') { closeRadio(); return false; }
+  if (event.code === 'KeyY' || event.code === 'KeyU') { event.preventDefault(); openChat(event.code === 'KeyU'); return true; }
+  return false;
+}
+function openRadio(code) {
+  radioMenu = code;
+  const box = $('radio-menu');
+  const title = document.createElement('b'); title.textContent = code === 'KeyZ' ? 'Радіо · Команди (Z)' : 'Радіо · Відповіді (X)';
+  box.replaceChildren(title,...RADIO_MENUS[code].map((index,i) => { const row = document.createElement('span'); row.textContent = `${i+1}. ${RADIO[index]}`; return row; }));
+  box.hidden = false;
+  clearTimeout(radioTimer);
+  radioTimer = setTimeout(closeRadio,5000);
+}
+function closeRadio() { radioMenu = null; $('radio-menu').hidden = true; clearTimeout(radioTimer); }
+function openChat(team) {
+  chatTeam = team && session?.state?.mode === 'bomb';
+  keys.clear();
+  pointerDown = false;
+  $('chat-scope').textContent = chatTeam ? 'Команді' : 'Усім';
+  $('chat-form').hidden = false;
+  chatField.value = '';
+  chatField.focus({ preventScroll:true });
+}
+function closeChat() { $('chat-form').hidden = true; chatField.blur(); }
+chatField.addEventListener('keydown', event => {
+  event.stopPropagation();
+  if (event.key === 'Escape') { event.preventDefault(); closeChat(); }
+});
+$('chat-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const text = chatField.value.trim();
+  closeChat();
+  if (text) sendChat({ text,team:chatTeam });
+});
+async function sendChat(data) {
+  const current = session;
+  if (!current) return;
+  if (current.simulation) { current.simulation.chat(current.id,data); return; }
+  try {
+    await fetch(endpoint(current,'chat'),{ method:'POST',headers:{ 'Content-Type':'application/json',Authorization:`Bearer ${current.token}` },body:JSON.stringify(data),signal:AbortSignal.timeout(4000) });
+  } catch { /* lost message is fine */ }
+}
+function showChat(e) {
+  const you = session.you;
+  if (e.team && you?.team && e.team !== you.team) return;
+  const row = document.createElement('div');
+  row.className = (e.r >= 0 ? 'radio' : '')+(e.team ? ' team' : '')+(e.from === session.id ? ' mine' : '');
+  const who = document.createElement('b');
+  who.textContent = (e.dead ? '☠ ' : '')+(e.r >= 0 ? '📻 ' : e.team ? '(команді) ' : '')+e.n+':';
+  row.append(who,' '+e.text);
+  const log = $('chat-log');
+  log.append(row);
+  while (log.children.length > 7) log.firstChild.remove();
+  setTimeout(() => row.classList.add('old'),9000);
+  setTimeout(() => row.remove(),10000);
+  if (e.r >= 0) { tone(1700,1500,.05,.03,'square'); tone(900,900,.08,.02,'square',.06); } else tone(1200,1500,.04,.02,'sine');
+}
+
+const DEATH_ADS = [
+  'Need a respawn but can’t afford one? Є програми відродження для гравців без броні.',
+  'Have you ever heard of присідання за коробкою? Many players may not even know it exists.',
+  'If you really need a frag and are going through a tough time, you might want to check this out.',
+  'There are cash assistance programs for players with 0 фрагів, and many people may not even know they exist.',
+  'Need a helmet but can’t afford one? Learn how to apply for headshot protection.',
+  'Kupujesz trzy granaty, czwarty dostajesz w prezencie. З кодом BLACK — ще −15% на AWP.',
+  'Poznajcie Martę. Вона теж помирала по 10 разів за раунд, доки не почала прицілюватись.',
+  '20 секунд уранці — і жодних смертей від гранат. Jedna miarka z wodą.',
+  'Affordable cars are available for slow players. Але бігти все одно доведеться самому.',
+];
+
+// End of match: podium of the top three and the RSOC-style nominations.
+function renderAwards(state) {
+  const box = $('awards');
+  const left = state.reset ? state.reset-state.t : (state.phase === 'over' ? (state.ends ?? 0)-state.t : 0);
+  display('awards-timer',left > 0 ? `Новий матч за ${Math.max(1,Math.ceil(left))} с` : '');
+  const key = JSON.stringify(state.aw)+state.round;
+  if (session.awardsKey === key) return;
+  session.awardsKey = key;
+  const board = roundOrder(state).filter(p => !p.bot || state.p.filter(q => !q.bot).length < 2).slice(0,3);
+  if (state.mode === 'bomb') {
+    const win = state.score.T > state.score.CT ? 'Грінчі' : 'Варта';
+    display('awards-kicker',`Перемога: ${win} · ${state.score.T} : ${state.score.CT}`);
+  } else display('awards-kicker',`Раунд ${state.round} завершено`);
+  display('awards-title',board[0] ? `MVP · ${board[0].n}` : 'Підсумки');
+  const portrait = (hero, name) => {
+    const src = HEROES[hero]?.image;
+    const face = document.createElement(src ? 'img' : 'span');
+    face.className = 'face';
+    if (src) { face.src = src; face.alt = ''; } else face.textContent = (name || '?').slice(0,1).toUpperCase();
+    return face;
+  };
+  const places = [1,0,2].filter(i => board[i]);
+  $('podium').replaceChildren(...places.map(i => {
+    const p = board[i];
+    const li = document.createElement('li');
+    li.className = `place place-${i+1}`+(p.id === session.id ? ' you' : '');
+    const name = document.createElement('b'); name.textContent = p.n;
+    const line = document.createElement('small'); line.textContent = `${p.k} фр. · ${p.d} см.`;
+    const step = document.createElement('i'); step.textContent = i+1;
+    li.append(portrait(p.hero,p.n),name,line,step);
+    return li;
+  }));
+  $('award-list').replaceChildren(...state.aw.map((a,i) => {
+    const li = document.createElement('li');
+    li.style.animationDelay = `${.25+i*.18}s`;
+    if (a.id === session.id) li.className = 'you';
+    const title = document.createElement('strong'); title.textContent = a.t;
+    const who = document.createElement('b'); who.textContent = `${a.n} · ${a.v}`;
+    const quote = document.createElement('q'); quote.textContent = a.l;
+    li.append(portrait(a.hero,a.n),title,who,quote);
+    return li;
+  }));
+  box.hidden = false;
+  sfx('levelup',.4);
+  if (document.pointerLockElement === canvas) { /* keep playing view; overlay is read-only */ }
 }
 
 function updateScore() {

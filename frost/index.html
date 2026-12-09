@@ -118,6 +118,9 @@
           <div class="match-stats"><span>ФРАГИ <b id="frags">0</b><span id="frag-target">/20</span></span><span>СМЕРТІ <b id="deaths">0</b></span></div>
         </div>
         <div id="feed" class="feed"></div>
+        <div id="chat-log" class="chat-log" aria-live="polite"></div>
+        <form id="chat-form" class="chat-form" hidden autocomplete="off"><span id="chat-scope">Усім</span><input id="chat-field" maxlength="120" placeholder="Повідомлення… Enter — надіслати, Esc — скасувати"></form>
+        <div id="radio-menu" class="radio-menu" hidden></div>
       </div>
       <div id="player-labels" class="player-labels"></div>
       <div class="vignette"></div>
@@ -136,7 +139,12 @@
       <div id="hit-wash" class="hit-wash"></div>
       <div id="flash-wash" class="flash-wash"></div>
       <div id="ice-wash" class="ice-wash"></div>
-      <div id="down" class="round-message" hidden><strong id="down-title"></strong><small id="down-detail"></small></div>
+      <div id="down" class="round-message" hidden><strong id="down-title"></strong><small id="down-detail"></small><p id="down-ad" class="down-ad" hidden></p></div>
+      <section id="awards" class="awards" hidden aria-live="polite">
+        <header><small id="awards-kicker">Матч завершено</small><h2 id="awards-title">Підсумки</h2><span id="awards-timer"></span></header>
+        <ol id="podium" class="podium"></ol>
+        <ul id="award-list" class="award-list"></ul>
+      </section>
       <div class="match-bottom">
         <div class="hud-personal">
           <div class="hud-card hp" id="health-card">
@@ -153,7 +161,7 @@
         <div class="hud-center">
           <p id="combat-note" class="combat-note" hidden></p>
           <ol id="weapon-slots" class="weapon-slots"></ol>
-          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Tab</kbd> Рахунок</span></div>
+          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Y</kbd> Чат</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
         </div>
         <div class="hud-loadout">
           <div class="hud-card ammo" id="ammo-card">
@@ -219,6 +227,7 @@
 
   <dialog id="shop" class="buy-menu" aria-labelledby="shop-title">
     <div class="dialog-head"><h2 id="shop-title">Закуп</h2><span class="buy-money">$<strong id="shop-coins">800</strong></span><button type="button" id="shop-close" class="quiet close" aria-label="Закрити закуп">×</button></div>
+    <p id="buy-deal" class="buy-deal"></p>
     <div class="buy-layout">
       <ol id="buy-categories" class="buy-column"></ol>
       <section class="buy-column"><h3 id="buy-title">Обери категорію</h3><ol id="buy-list"></ol></section>
@@ -243,6 +252,8 @@
       <div><dt>Закласти / розмінувати бомбу</dt><dd><kbd>Утримуй E</kbd></dd></div>
       <div><dt>Вигляд від третьої особи</dt><dd><kbd>V</kbd></dd></div>
       <div><dt>Рахунок / пауза</dt><dd><kbd>Tab</kbd> <kbd>Esc</kbd></dd></div>
+      <div><dt>Чат усім / команді</dt><dd><kbd>Y</kbd> <kbd>U</kbd></dd></div>
+      <div><dt>Радіокоманди</dt><dd><kbd>Z</kbd> <kbd>X</kbd></dd></div>
     </dl>
     <label class="quality-row" for="quality">Якість графіки <select id="quality"><option value="high">Висока · світло й сяйво</option><option value="low">Швидка · для слабких ПК</option></select></label>
     <label class="quality-row" for="announcer">Голос диктора <select id="announcer"><option value="voice">Синтез голосу (англ.)</option><option value="off">Вимкнено</option></select></label>

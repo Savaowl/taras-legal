@@ -330,6 +330,48 @@ const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 const num = value => Number.isFinite(value) ? value : 0;
 const wrapAngle = a => Math.atan2(Math.sin(a), Math.cos(a));
 
+// CS-style radio: Z and X menus. A few lines borrow the team's ad voiceovers.
+export const RADIO = [
+  'Прикрийте мене!', 'Тримайте позицію.', 'Перегруповуємось.', 'Йдіть за мною!', 'Беру вогонь на себе!', 'Learn more about it!',
+  'Вперед, вперед, вперед!', 'Відходимо!', 'Ворога помічено!', 'Потрібна допомога!', 'Сектор чистий.', 'Так точно.', 'Негатив.', 'Buy three, get the fourth for free!',
+];
+export const RADIO_MENUS = { KeyZ:[0,1,2,3,4,5], KeyX:[6,7,8,9,10,11,12,13] };
+
+// Black Friday, like the team's Boosty ads: one gun per round -15% "with code BLACK",
+// and with three grenades on you the fourth is free.
+export function itemPrice(entry, p, deal) {
+  if (typeof entry === 'number') {
+    const w = WEAPONS[entry];
+    return deal && deal.w === entry ? Math.round(w.price*(100-deal.pct)/100/50)*50 : w.price;
+  }
+  const item = EQUIPMENT[entry];
+  if (!item) return 0;
+  if (entry === 'vesthelm' && p && (p.armor ?? p.ar) >= 100) return 350;
+  if (item.grenade !== undefined && p && (p.stock || []).reduce((a,b) => a+b,0) === 3) return 0;
+  return item.price;
+}
+function pickDeal() {
+  const pool = WEAPONS.map((w,i) => i).filter(i => i > 0 && i < GRENADE_HAND && WEAPONS[i].price >= 1000);
+  return { w:pool[Math.floor(Math.random()*pool.length)], pct:15 };
+}
+
+// Per-match numbers behind the end-of-match awards.
+function freshStats() { return { hs:0, knife:0, nade:0, dmg:0, taken:0, best:0, moved:0, alive:0, shots:0, spent:0, self:0 }; }
+
+// Funny end-of-match nominations, worded like the team's RSOC ad voiceovers.
+const AWARDS = [
+  { k:'hs', t:'Снайпер вечора', l:'Headshot. Many people may not even know it exists.', min:1, v:s => `хедшотів: ${s.hs}`, score:s => s.hs },
+  { k:'streak', t:'Dominating', l:'Buy three, get the fourth for free.', min:3, v:s => `серія: ${s.best}`, score:s => s.best },
+  { k:'knife', t:'Король ножа', l:'Need a gun but can\'t afford one?', min:1, v:s => `ножем: ${s.knife}`, score:s => s.knife },
+  { k:'nade', t:'Гранатна програма', l:'There are grenade programs for low-income players.', min:1, v:s => `гранатами: ${s.nade}`, score:s => s.nade },
+  { k:'dmg', t:'Найбільше шкоди', l:'Learn more about it.', min:100, v:s => `шкоди: ${Math.round(s.dmg)}`, score:s => s.dmg },
+  { k:'spent', t:'Black Friday', l:'Хтось втратив контроль над знижками.', min:1500, v:s => `витратив $${s.spent}`, score:s => s.spent },
+  { k:'deaths', t:'Програма допомоги', l:'Need a respawn but can\'t afford one? Learn how to apply.', min:3, v:(s,p) => `смертей: ${p.deaths}`, score:(s,p) => p.deaths },
+  { k:'camper', t:'Кемпер року', l:'Стояв так тихо, що ніхто навіть не знав, що він існує.', min:0, v:s => `${(s.moved/Math.max(1,s.alive)).toFixed(1)} м/с`, score:s => s.alive >= 30 ? -s.moved/s.alive : -Infinity, needs:2 },
+  { k:'runner', t:'Марафонець', l:'20 секунд вранці — і біжиш увесь матч.', min:200, v:s => `${Math.round(s.moved)} м`, score:s => s.moved },
+  { k:'self', t:'Сам собі ворог', l:'If you\'re going through a tough time, you might want to check this out.', min:1, v:s => `самознищень: ${s.self}`, score:s => s.self },
+];
+
 export function roomRules(value, now = Date.now()) {
   const { minutes, frags, closes, bots, skill, mode, rounds } = { ...DEFAULT_RULES, ...value };
   if (!Object.hasOwn(MODES,mode)) return { error:'Невідомий режим гри.' };
@@ -556,6 +598,7 @@ export class Match {
     this.closed = false;
     this.round = 1;
     this.resetAt = 0;
+    this.deal = pickDeal();
     this.players = new Map();
     this.events = [];
     this.grenades = [];
@@ -585,7 +628,7 @@ export class Match {
   add(id, name, avatar = false, bot = false, choice) {
     const hero = playerHero(choice,avatar);
     const p = { id, name, hero, avatar:hero === 'custom', bot, kills:0, deaths:0, skin:this.players.size%4, input:{}, lastInput:-1,
-      streak:0, multi:0, lastKill:-9 };
+      streak:0, multi:0, lastKill:-9, st:freshStats() };
     if (bot) p.skill = clamp(BOT_SKILL[this.rules.skill ?? 1] + (Math.random()-.5)*.14, .15, .95);
     if (this.mode === 'bomb') {
       const size = team => [...this.players.values()].filter(q => q.team === team).length;
@@ -676,6 +719,7 @@ export class Match {
     const pay = price => {
       if (p.cash < price) return false;
       p.cash -= price;
+      p.st.spent += price;
       return true;
     };
     if (category === 'weapon') {
@@ -683,7 +727,7 @@ export class Match {
       if (!w) return { error:'Такої зброї немає.' };
       if (this.mode === 'bomb' && w.team && w.team !== p.team) return { error:`Ця зброя тільки для команди «${TEAMS[w.team].name}».` };
       if (index === p.primary || index === p.secondary) return { error:'Ця зброя вже в тебе.' };
-      if (!pay(w.price)) return { error:'Замало грошей.' };
+      if (!pay(itemPrice(index,p,this.deal))) return { error:'Замало грошей.' };
       if (w.slot === 1 && p.primary >= 0) this.dropWeapon(p,p.primary,true);
       if (w.slot === 2 && p.secondary >= 0) this.dropWeapon(p,p.secondary,true);
       if (w.slot === 1) p.primary = index; else p.secondary = index;
@@ -722,7 +766,7 @@ export class Match {
       const kind = item.grenade;
       if (p.stock[kind] >= GRENADES[kind].max) return { error:'Більше таких гранат не влізе.' };
       if (p.stock.reduce((a,b) => a+b,0) >= 4) return { error:'Максимум чотири гранати.' };
-      if (!pay(item.price)) return { error:'Замало грошей.' };
+      if (!pay(itemPrice(index,p,this.deal))) return { error:'Замало грошей.' };
       p.stock[kind]++;
       return { ok:true };
     }
@@ -788,7 +832,10 @@ export class Match {
       if (victim.armor <= 0) victim.helmet = false;
       armorHit = true;
     }
+    const dealt = Math.min(victim.hp,Math.max(1,amount));
     victim.hp = Math.max(0, victim.hp - Math.max(1,amount));
+    victim.st.taken += dealt;
+    if (attacker && attacker !== victim) attacker.st.dmg += dealt;
     this.event('hit', { from: attacker?.id, to: victim.id, dmg:amount, hs:info.hs ? 1 : 0, armor:armorHit ? 1 : 0, helm:info.hs && victim.helmet ? 1 : 0 });
     if (victim.hp) return;
     victim.deaths++;
@@ -814,7 +861,11 @@ export class Match {
       multi = attacker.multi;
       streak = attacker.streak;
       attacker.cash = Math.min(MAX_CASH,attacker.cash+(info.w === KNIFE ? 600 : 300));
-    }
+      if (info.hs) attacker.st.hs++;
+      if (info.w === KNIFE) attacker.st.knife++;
+      if (info.blast || info.w === GRENADE_HAND) attacker.st.nade++;
+      attacker.st.best = Math.max(attacker.st.best,attacker.streak);
+    } else victim.st.self++;
     this.event('frag', { from: attacker?.name || 'Вибух', to: victim.name, fromId:attacker?.id, toId:victim.id,
       w:info.w ?? -1, hs:info.hs ? 1 : 0, multi, streak });
   }
@@ -828,6 +879,7 @@ export class Match {
   }
 
   shoot(p, w) {
+    p.st.shots++;
     p.nextShot = this.time + w.delay;
     p.ammo[p.weapon]--;
     p.shieldUntil = 0;
@@ -1270,12 +1322,14 @@ export class Match {
       bot.primary = -1; bot.secondary = this.defaultPistol(bot); bot.stock = [0,0,0,0];
     }
     this.round++;
+    this.deal = pickDeal();
     this.grenades = [];
     this.rockets = [];
     this.smokes = [];
     this.drops = [];
     for (const item of this.items) item.readyAt = 0;
     if (fresh) {
+      this.awards = null;
       this.round = 1;
       this.score = { T:0, CT:0 };
       this.lossStreak = { T:0, CT:0 };
@@ -1283,7 +1337,7 @@ export class Match {
     this.phase = 'freeze';
     this.phaseEnds = this.time + BOMB.freeze;
     for (const p of this.players.values()) {
-      if (fresh) { this.resetLoadout(p); p.kills = 0; p.deaths = 0; }
+      if (fresh) { this.resetLoadout(p); p.kills = 0; p.deaths = 0; p.st = freshStats(); }
       else if (p.hp <= 0) { p.primary = -1; p.secondary = this.defaultPistol(p); p.stock = [0,0,0,0]; p.armor = 0; p.helmet = false; p.kit = false; }
       this.spawn(p);
     }
@@ -1314,7 +1368,8 @@ export class Match {
     this.event('roundend',{ winner, reason, score:{ ...this.score } });
     if (this.score[winner] >= this.rules.rounds) {
       this.phase = 'over';
-      this.phaseEnds = this.time + 9;
+      this.phaseEnds = this.time + 12;
+      this.awards = this.computeAwards();
       this.event('matchend',{ winner, score:{ ...this.score } });
     } else {
       this.phase = 'post';
@@ -1416,16 +1471,23 @@ export class Match {
       return;
     }
     this.time += dt;
-    this.events = this.events.filter(e => e.time > this.time - (e.type === 'frag' ? 8 : .7));
+    if (this.pendingChat?.length) {
+      const due = this.pendingChat.filter(c => c.at <= this.time);
+      this.pendingChat = this.pendingChat.filter(c => c.at > this.time);
+      for (const c of due) { const bot = this.players.get(c.id); if (bot) { bot.chatAt = 0; this.chat(c.id,{ radio:c.radio }); } }
+    }
+    this.events = this.events.filter(e => e.time > this.time - (e.type === 'frag' ? 8 : e.type === 'chat' ? 2 : .7));
     this.drops = this.drops.filter(d => this.mode === 'bomb' || this.time-d.at < 40);
     if (this.resetAt) {
       if (this.time < this.resetAt) return;
       this.ends = this.time + this.rules.minutes * 60;
       this.resetAt = 0;
       this.round++;
+      this.deal = pickDeal();
       for (const item of this.items) item.readyAt = 0;
       this.drops = [];
-      for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, hp: 0 });
+      this.awards = null;
+      for (const p of this.players.values()) Object.assign(p, { kills: 0, deaths: 0, hp: 0, st: freshStats() });
       for (const p of this.players.values()) { this.resetLoadout(p); this.spawn(p); }
     }
     for (const p of this.players.values()) {
@@ -1456,7 +1518,10 @@ export class Match {
       const w = WEAPONS[p.weapon];
       p.scoped = w.scope && !p.reloadAt ? Math.min(w.scope.length,input.scope || 0) : 0;
       p.speedScale = w.speed/250*(p.scoped ? .62 : 1);
+      const fromX = p.x, fromZ = p.z;
       move(p, jumpPressed ? { ...input,jump:true } : input, this.map, dt);
+      p.st.moved += Math.hypot(p.x-fromX,p.z-fromZ);
+      p.st.alive += dt;
       if (dropPressed) this.dropWeapon(p,p.weapon);
       this.pickupWeapons(p);
       p.recoil = Math.max(0,(p.recoil || 0) - dt*(input.fire ? .09 : .32));
@@ -1490,9 +1555,43 @@ export class Match {
       return;
     }
     if (this.time >= this.ends || [...this.players.values()].some(p => p.kills >= this.rules.frags)) {
-      this.resetAt = this.time + 7;
+      this.resetAt = this.time + 12;
+      this.awards = this.computeAwards();
       this.grenades = [];
     }
+  }
+
+  // Text chat and radio. teamOnly keeps the message inside the sender's team in bomb mode.
+  chat(id, data = {}) {
+    const p = this.players.get(id);
+    if (!p || (p.chatAt || 0) > this.time) return { error:'Не так швидко.' };
+    const radio = Number.isInteger(data.radio) && data.radio >= 0 && data.radio < RADIO.length ? data.radio : -1;
+    const text = radio >= 0 ? RADIO[radio] : String(data.text ?? '').replace(/[\p{C}<>]/gu,'').trim().slice(0,120);
+    if (!text) return { error:'Порожнє повідомлення.' };
+    p.chatAt = this.time + .6;
+    const team = this.mode === 'bomb' && (data.team || radio >= 0) ? p.team : undefined;
+    this.event('chat',{ from:id, n:p.name, team, text, r:radio, dead:p.hp <= 0 ? 1 : 0 });
+    // A bot teammate answers some radio calls.
+    if (radio >= 0 && radio !== 11 && radio !== 12 && Math.random() < .55) {
+      const mate = [...this.players.values()].find(q => q.bot && q.hp > 0 && q.id !== id && (!team || q.team === team));
+      if (mate) (this.pendingChat ||= []).push({ at:this.time+.8+Math.random()*.8, id:mate.id, radio:Math.random() < .85 ? 11 : 12 });
+    }
+    return { ok:true };
+  }
+
+  computeAwards() {
+    const all = [...this.players.values()];
+    const humans = all.filter(p => !p.bot);
+    const pool = humans.length >= 2 ? humans : all; // with friends in the room, bots win nothing
+    const out = [];
+    for (const a of AWARDS) {
+      if (out.length >= 6 || pool.length < (a.needs || 1)) continue;
+      let best = null, bestScore = -Infinity;
+      for (const p of pool) { const v = a.score(p.st,p); if (v > bestScore) { bestScore = v; best = p; } }
+      if (!best || bestScore === -Infinity || (a.min && bestScore < a.min)) continue;
+      out.push({ k:a.k, t:a.t, l:a.l, id:best.id, n:best.name, hero:best.hero, v:a.v(best.st,best) });
+    }
+    return out;
   }
 
   snapshot() {
@@ -1509,7 +1608,7 @@ export class Match {
       sm: this.smokes.map(({ id, x, y, z, r, born, until }) => ({ id, x:f(x), y:f(y), z:f(z), r, born:f(born), until:f(until) })),
       dr: this.drops.map(({ id, w, x, y, z }) => ({ id, w, x:f(x), y:f(y), z:f(z) })),
       u: this.items.map(item => item.readyAt <= this.time ? 1 : 0),
-      mode:this.mode, buy:this.canBuy(),
+      mode:this.mode, buy:this.canBuy(), deal:this.deal, ...(this.awards && { aw:this.awards }),
       ...(this.mode === 'bomb' && { phase:this.phase, score:this.score,
         bomb:{ s:this.bomb.s, by:this.bomb.by, site:this.bomb.site, at:this.bomb.at,
           x:this.bomb.x === undefined ? undefined : f(this.bomb.x), y:this.bomb.y === undefined ? undefined : f(this.bomb.y), z:this.bomb.z === undefined ? undefined : f(this.bomb.z) } }),
