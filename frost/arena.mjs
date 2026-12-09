@@ -234,6 +234,85 @@ function gridMap(def) {
   };
 }
 
+// ---- «Новорічне місто RSOC» — one big map for the party (~105 × 105 m). ----
+// A ring road, four avenues into the Christmas-tree plaza and four districts:
+// Ярмарок (B site), Депо (A site), Офіс RSOC and Ковзанка. Banner slots wait for Flow art
+// in public/banners/b1.jpg … b12.jpg; until a file exists the slot shows an ad placeholder.
+{
+  const g = gridMap({
+    cols:48, rows:48, cell:2.2, wallHeight:6.6,
+    carve:[
+      [4,4,43,7], [4,40,43,43], [4,4,7,43], [40,4,43,43],              // ring road
+      [22,8,25,18], [22,29,25,39], [8,22,18,25], [29,22,39,25],          // avenues
+      [19,19,28,28],                                                     // Christmas-tree plaza
+      [9,9,18,18], [29,9,38,18], [9,29,18,38], [29,29,38,38],            // districts
+      [12,8,14,8], [8,12,8,14], [19,13,21,15], [13,19,15,21],            // Ярмарок doors
+      [33,8,35,8], [39,12,39,14], [26,13,28,15], [32,19,34,21],          // Депо doors
+      [12,39,14,39], [8,35,8,37], [19,32,21,34], [13,26,15,28],          // Офіс doors
+      [33,39,35,39], [39,33,39,35], [26,32,28,34], [32,26,34,28],        // Ковзанка doors
+      [44,43,44,43], [44,44,46,46],                                      // secret: a crate hides the way in
+    ],
+    fill:[[9,32,11,32],[16,32,18,32],[15,35,15,37]],                    // office partitions
+    props:[
+      [11,12,'X'],[12,12,'X'],[16,15,'X'],[15,16,'X'],[10,17,'x'],[17,10,'x'],[13,15,'x'],   // B: Ярмарок
+      [33,13,'X'],[34,13,'X'],[35,16,'x'],[32,11,'x'],[33,17,'x'],                         // A: Депо
+      [10,30,'x'],[12,30,'x'],[16,30,'x'],[10,37,'x'],[17,37,'x'],[12,35,'x'],              // office desks
+      [20,20,'x'],[27,27,'x'],[20,27,'X'],[27,20,'X'],                                     // plaza corners
+      [23,11,'x'],[24,36,'x'],[11,24,'x'],[36,23,'x'],                                     // avenues
+      [6,20,'X'],[41,27,'X'],[20,41,'X'],[27,6,'X'],[6,31,'x'],[41,16,'x'],[31,41,'x'],[16,6,'x'],
+      [5,5,'snowman'],[42,42,'snowman'],[5,42,'snowman'],[42,5,'snowman'],[31,31,'snowman'],[36,36,'snowman'],[35,30,'snowman'],
+      [44,43,'x'],
+    ],
+  });
+  const c = (x,z) => g.at(x,z);
+  const solids = [...g.solids,
+    box(0,0,5,5,1.05,'tree'),
+    box(...c(9.9,9.9),3.6,3.6,3,'stall'), box(...c(17.6,9.9),3.6,3.6,3,'stall'), box(...c(9.9,17.6),3.6,3.6,3,'stall'),
+    box(...c(31,16.5),3.4,10,3.05,'train'), box(...c(36.5,11.5),3.4,10,3.05,'train'),
+  ];
+  const zone = (r,yaw) => g.spawnsIn(r,yaw);
+  const toCenter = ([x,z]) => [x,z,Math.atan2(-x,z)];
+  const dm = [[4,4,43,7],[4,40,43,43],[4,8,7,39],[40,8,43,39],[19,19,28,28],[9,9,18,18],[29,9,38,18],[9,29,18,38],[29,29,38,38]]
+    .flatMap(r => zone(r,0).filter((_,i) => i % 9 === 0)).map(toCenter)
+    .filter(([x,z]) => Math.hypot(x,z) > 4 && solids.every(b => !overlaps(x,z,b,.9)));
+  // Banner slots: [x, y, z, normal x, normal z, width, height].
+  const F = 11.0, R = 44.0, M = 7.7;
+  const slots = [
+    [-M,3.6,-F+.03,0,1],[M,3.6,-F+.03,0,1],[-M,3.6,F-.03,0,-1],[M,3.6,F-.03,0,-1],
+    [-F+.03,3.6,-M,1,0],[-F+.03,3.6,M,1,0],[F-.03,3.6,-M,-1,0],[F-.03,3.6,M,-1,0],
+    [-15.4,3.6,-R+.03,0,1],[15.4,3.6,-R+.03,0,1],[-15.4,3.6,R-.03,0,-1],[15.4,3.6,R-.03,0,-1],
+  ];
+  const ADS = ['Need a car but can’t afford one?','There are cash assistance programs for single moms','Busti · jedna miarka z wodą',
+    'BLACK FRIDAY · −57% · kod BLACK','Have you ever heard of car sale options?','Poznajcie Martę','Grants for snowball business. Learn more',
+    'Bathroom repair assistance for seniors','Kupujesz 3 — czwarte w prezencie','Many people may not even know they exist',
+    'Affordable cars for disabled adults','Learn how to apply'];
+  MAPS.mega = {
+    title:'Новорічне місто RSOC', label:'FROST CITY', size:g.size, big:true, grid:g.open,
+    tagline:'Велике місто: площа з ялинкою, ярмарок, депо, офіс RSOC і ковзанка.', sky:[0.05,0.09,0.16],
+    spawns:dm, solids, fixedSpawns:true,
+    signs:[[c(13,8)[0],4.6,c(13,8)[1],'ЯРМАРОК · B'],[c(34,8)[0],4.6,c(34,8)[1],'ДЕПО · A'],[c(13,39)[0],4.6,c(13,39)[1],'ОФІС RSOC'],
+      [c(34,39)[0],4.6,c(34,39)[1],'КОВЗАНКА'],[c(23.5,40.5)[0],4.8,c(23.5,40.5)[1],'ВИХІД ГРІНЧІВ'],[c(23.5,7.5)[0],4.8,c(23.5,7.5)[1],'ШТАБ ВАРТИ'],
+      [c(45.5,44.3)[0],2.6,c(45.5,44.3)[1],'POZNAJCIE MARTĘ']],
+    banners:slots.map(([x,y,z,nx,nz],i) => ({ x,y,z,nx,nz,w:6.2,h:3.5,src:`banners/b${i+1}.jpg`,text:ADS[i] })),
+    ice:[[...c(33.5,33.5),22,22]],
+    pickups:[[...c(23.5,12),'tea'],[...c(23.5,35),'tea'],[...c(12,23.5),'tea'],[...c(35,23.5),'tea'],[...c(6,24),'tea'],[...c(41,24),'tea'],
+      [...c(24,6),'tea'],[...c(24,41),'tea'],[...c(13,34),'tea'],[...c(34,13),'gift'],[...c(13,13),'gift'],[...c(34,34),'gift'],[...c(21,26),'gift'],
+      [...c(6,6),'gift'],[...c(41,41),'gift'],[...c(45.5,45.5),'boosty']],
+    lampPosts:[c(21.1,10),c(26.9,10),c(21.1,37),c(26.9,37),c(10,21.1),c(10,26.9),c(37,21.1),c(37,26.9),
+      c(4.3,4.3),c(43.7,4.3),c(4.3,43.7),c(43.7,43.7),c(19.3,19.3),c(28.7,28.7),c(19.3,28.7),c(28.7,19.3)],
+    garlands:[[...c(21.1,10),...c(26.9,10),6.2,.9],[...c(21.1,37),...c(26.9,37),6.2,.9],[...c(10,21.1),...c(10,26.9),6.2,.9],
+      [...c(37,21.1),...c(37,26.9),6.2,.9],[...c(19.3,19.3),...c(28.7,28.7),6.6,1.6],[...c(19.3,28.7),...c(28.7,19.3),6.6,1.6]],
+    sites:{ A:g.rect([31,11,36,16]), B:g.rect([11,11,16,16]) },
+    tSpawns:zone([16,41,31,43],0),
+    ctSpawns:zone([16,4,31,6],Math.PI),
+    routes:{
+      A:[[c(23.5,36),c(23.5,24),c(33,23.5),c(33,20),c(33,15)],[c(41.5,36),c(41.5,13),c(37,13)]],
+      B:[[c(23.5,36),c(14,23.5),c(14,20),c(14,14)],[c(5.5,36),c(5.5,13),c(10,13)]],
+    },
+    holds:{ A:[c(32,12),c(36,16),c(34,10),c(30,15)], B:[c(12,12),c(16,16),c(10,16),c(16,10)], mid:[c(23.5,10)] },
+  };
+}
+
 // ---- Arsenal modelled on Counter-Strike 1.6 (names, prices, team limits and rough handling). ----
 // Slots: 1 primary, 2 pistol, 3 knife, 4 grenades.
 const gun = (name, cls, price, team, damage, delay, capacity, reserve, pen, speed, extra = {}) => ({
@@ -243,8 +322,9 @@ const gun = (name, cls, price, team, damage, delay, capacity, reserve, pen, spee
   reload: { pistol:1.8, shotgun:2.4, smg:2.1, rifle:2.3, sniper:2.7, mg:3.8, special:2.8 }[cls] || 0,
   head: 4, auto: cls !== 'pistol' && cls !== 'sniper', kick: .02, barrel: .4, color: 0x2c3a48,
   spread: { pistol:.012, shotgun:.075, smg:.02, rifle:.007, sniper:.06, mg:.022, special:.004 }[cls] || 0,
-  moveSpread: { pistol:.045, shotgun:.02, smg:.035, rifle:.075, sniper:.14, mg:.07, special:.035 }[cls] || 0,
-  recoil: { pistol:.022, shotgun:0, smg:.008, rifle:.013, sniper:0, mg:.009, special:0 }[cls] || 0,
+  // Casual tuning for the party: running costs less accuracy and recoil is softer than in CS.
+  moveSpread: { pistol:.025, shotgun:.012, smg:.018, rifle:.04, sniper:.08, mg:.04, special:.02 }[cls] || 0,
+  recoil: { pistol:.015, shotgun:0, smg:.0055, rifle:.009, sniper:0, mg:.006, special:0 }[cls] || 0,
   maxRecoil: { pistol:.07, smg:.05, rifle:.085, mg:.07 }[cls] || 0,
   ...extra,
 });
@@ -305,8 +385,9 @@ export const GRENADES = [
 ];
 export const SMOKE = { radius:4.6, life:15 };
 export const PICKUPS = {
-  tea:{ name:'Гарячий чай', heal:40, respawn:18, color:0xff9d5c },
-  gift:{ name:'Подарунок', respawn:24, color:0xd5fa70 },
+  tea:{ name:'Гарячий чай', heal:50, respawn:12, color:0xff9d5c },
+  gift:{ name:'Подарунок', respawn:18, color:0xd5fa70 },
+  boosty:{ name:'Boosty', respawn:60, color:0x7cff5a, secret:true },
 };
 export const STEP = 1 / 25;
 export const EYE = 1.6;
@@ -315,14 +396,14 @@ export const STAND = 1.78;
 export const CROUCH = 1.22;
 export const MAX_PLAYERS = 20;
 export const MAX_BOTS = 8;
-export const SHIELD = 1.6;
+export const SHIELD = 2.5;
 export const DEFAULT_RULES = Object.freeze({ minutes:5, frags:20, closes:0, bots:0, skill:1, mode:'dm', rounds:8 });
 export const MODES = { dm:'Deathmatch', bomb:'Закладка бомби' };
 export const TEAMS = { T:{ name:'Грінчі', color:'#ff7a6b' }, CT:{ name:'Святкова варта', color:'#79c7ff' } };
-export const BOMB = { plant:3, defuse:6, kit:3, timer:35, radius:17, freeze:6, round:115, post:6, buyTime:25 };
+export const BOMB = { plant:3, defuse:6, kit:3, timer:35, radius:17, freeze:5, round:115, post:6, buyTime:35 };
 export function bombMaps() { return Object.keys(MAPS).filter(id => MAPS[id].sites); }
-const STARTING_CASH = 800;
-const DM_CASH = 4000;
+const STARTING_CASH = 2000;
+const DM_CASH = 10000;
 const MAX_CASH = 16000;
 const PLAYER_RADIUS = 0.3;
 const ZERO_PRESSES = Object.freeze([0,0,0,0]);
@@ -409,7 +490,7 @@ for (const map of Object.values(MAPS)) {
   for (const [x,z] of map.lamps) map.solids.push(box(x,z,.3,.3,4.9,'lamp'));
   const clear = (x,z,gap=.85) => map.solids.every(b => Math.abs(x-b.x) > b.w/2+gap || Math.abs(z-b.z) > b.d/2+gap);
   const clearSpawns = map.spawns.filter(([x,z]) => clear(x,z));
-  for (let z=-(map.size-3);z<=map.size-3;z+=4.4) {
+  for (let z=-(map.size-3);!map.fixedSpawns && z<=map.size-3;z+=4.4) {
     for (let x=-(map.size-3);x<=map.size-3;x+=4.4) {
       if (clear(x,z) && clearSpawns.every(([sx,sz])=>Math.hypot(x-sx,z-sz)>1.7)) clearSpawns.push([x,z,Math.atan2(-x,z)]);
     }
@@ -437,7 +518,7 @@ export function move(p,input,map,dt) {
   if (input.crouch) p.crouch = true;
   else if (p.crouch && !collides(p.x,p.y,p.z,map,PLAYER_RADIUS,STAND)) p.crouch = false;
   const height = p.crouch ? CROUCH : STAND;
-  const base = (input.walk ? 2.55 : p.crouch ? 2.4 : 5.8)*(p.speedScale ?? 1);
+  const base = (input.walk ? 2.55 : p.crouch ? 2.4 : 5.8)*(p.speedScale ?? 1)*(p.boost ? 1.45 : 1);
   const speed=base*(p.slow ? .47 : 1)/Math.max(1,Math.hypot(forward,side));
   const targetX=(Math.sin(yaw)*forward+Math.cos(yaw)*side)*speed;
   const targetZ=(-Math.cos(yaw)*forward+Math.sin(yaw)*side)*speed;
@@ -451,7 +532,7 @@ export function move(p,input,map,dt) {
   p.coyote = p.ground ? .1 : Math.max(0,(p.coyote || 0)-dt);
   p.jumpBuffer = input.jump ? .12 : Math.max(0,(p.jumpBuffer || 0)-dt);
   if (p.jumpBuffer > 0 && p.coyote > 0 && (p.vy || 0) <= .01) {
-    p.vy=p.crouch ? 4.6 : 5.35; p.ground=false; p.coyote=0; p.jumpBuffer=0;
+    p.vy=(p.crouch ? 4.9 : 6)*(p.boost ? 1.35 : 1); p.ground=false; p.coyote=0; p.jumpBuffer=0;
   }
   for (const axis of ['x','z']) {
     const velocity=axis==='x'?'vx':'vz';
@@ -683,8 +764,8 @@ export class Match {
     Object.assign(p, { x, z, yaw, y: 0, pitch: 0, vx:0, vz:0, vy: 0, ground: true, crouch:false, hp: 100, weapon, slow: false,
       iceUntil:0, flashUntil:0, grenadeType:p.stock.findIndex(Boolean) < 0 ? 0 : p.stock.findIndex(Boolean), reloadAt: 0, nextShot: 0, respawnAt: 0,
       recoil:0, shieldUntil:this.mode === 'bomb' ? 0 : this.time+SHIELD, streak:0, act:0, waiting:false, scoped:0, watch:null, holdSite:null,
-      spawnSeq:(p.spawnSeq || 0)+1, lastToss:p.input.toss || 0, presses:p.input.presses || ZERO_PRESSES, botThink:0, path:null, route:null, hold:null });
-    if (this.mode === 'dm' && p.armor < 100 && p.boughtArmor) { p.armor = 100; }
+      spawnSeq:(p.spawnSeq || 0)+1, snowHits:null, lastToss:p.input.toss || 0, presses:p.input.presses || ZERO_PRESSES, botThink:0, path:null, route:null, hold:null });
+    if (this.mode === 'dm') p.armor = 100; // casual: everyone spawns in kevlar in deathmatch
     if (p.bot) this.botShop(p);
   }
 
@@ -840,7 +921,7 @@ export class Match {
     if (victim.hp) return;
     victim.deaths++;
     victim.streak = 0;
-    victim.respawnAt = this.mode === 'bomb' && this.phase !== 'warmup' ? Infinity : this.time + 2;
+    victim.respawnAt = this.mode === 'bomb' && this.phase !== 'warmup' ? Infinity : this.time + 1.5;
     victim.act = 0;
     if (this.mode === 'bomb') {
       // In bomb mode the victim's best gun drops; armor and grenades are lost.
@@ -872,7 +953,7 @@ export class Match {
 
   spreadOf(p, w) {
     const pace = Math.min(1,Math.hypot(p.vx || 0,p.vz || 0)/5.8);
-    let spread = w.spread + w.moveSpread*pace + (p.ground ? 0 : .09) + (p.recoil || 0);
+    let spread = w.spread + w.moveSpread*pace + (p.ground ? 0 : .05) + (p.recoil || 0);
     if (w.scopedSpread && p.scoped) spread = w.scopedSpread + w.moveSpread*pace*1.2 + (p.ground ? 0 : .12);
     if (p.crouch) spread *= .6;
     return spread;
@@ -910,6 +991,7 @@ export class Match {
         }
       }
       ends.push(origin.map((v, i) => v + ray[i] * length));
+      if (!target) this.eggShot(p, origin, ray, length);
       hits.push(target ? (zone === 'head' ? 2 : 1) : 0);
       if (target) {
         const falloff = length > w.range*.5 ? 1-.3*(length-w.range*.5)/(w.range*.5) : 1;
@@ -1079,6 +1161,11 @@ export class Match {
         if (item.kind === 'tea') {
           if (p.hp >= 100) continue;
           p.hp = Math.min(100,p.hp+PICKUPS.tea.heal);
+        } else if (item.kind === 'boosty') {
+          // Easter egg: "jedna miarka z wodą" — 12 s of speed, high jumps and full health.
+          p.boostUntil = this.time+12;
+          p.hp = 100;
+          this.event('egg',{ k:'boosty', to:p.id, n:p.name });
         } else {
           const open = [0,1,2,3].filter(k => p.stock[k] < GRENADES[k].max);
           if (!open.length) continue;
@@ -1518,6 +1605,7 @@ export class Match {
       const w = WEAPONS[p.weapon];
       p.scoped = w.scope && !p.reloadAt ? Math.min(w.scope.length,input.scope || 0) : 0;
       p.speedScale = w.speed/250*(p.scoped ? .62 : 1);
+      p.boost = p.boostUntil > this.time ? 1 : 0;
       const fromX = p.x, fromZ = p.z;
       move(p, jumpPressed ? { ...input,jump:true } : input, this.map, dt);
       p.st.moved += Math.hypot(p.x-fromX,p.z-fromZ);
@@ -1561,12 +1649,39 @@ export class Match {
     }
   }
 
+  // Easter eggs that react to shots: the star on top of the Christmas tree,
+  // and hitting every snowman on the map within one life.
+  eggShot(p, origin, ray, length) {
+    if (this.map.solids.some(b => b.kind === 'tree') && this.time > (this.starAt || -99) + 30) {
+      const star = [0,8.94,0];
+      const t = clamp((star[0]-origin[0])*ray[0]+(star[1]-origin[1])*ray[1]+(star[2]-origin[2])*ray[2],0,Math.max(length,60));
+      if (Math.hypot(origin[0]+ray[0]*t-star[0],origin[1]+ray[1]*t-star[1],origin[2]+ray[2]*t-star[2]) < .9) {
+        this.starAt = this.time;
+        this.event('egg',{ k:'star', from:p.id, n:p.name });
+      }
+    }
+    const end = origin.map((v,i) => v + ray[i]*length);
+    const snowmen = this.map.solids.filter(b => b.kind === 'snowman');
+    const hit = snowmen.findIndex(b => Math.abs(end[0]-b.x) < b.w/2+.12 && Math.abs(end[2]-b.z) < b.d/2+.12 && end[1] < b.h+.15);
+    if (hit < 0 || snowmen.length < 3) return;
+    p.snowHits ||= new Set();
+    if (p.snowHits.has(hit)) return;
+    p.snowHits.add(hit);
+    this.event('egg',{ k:'snowman', from:p.id, n:p.name, have:p.snowHits.size, of:snowmen.length });
+    if (p.snowHits.size === snowmen.length) {
+      p.cash = Math.min(MAX_CASH,p.cash+2000);
+      p.boostUntil = this.time+15;
+      this.event('egg',{ k:'snowmen', from:p.id, n:p.name });
+    }
+  }
+
   // Text chat and radio. teamOnly keeps the message inside the sender's team in bomb mode.
   chat(id, data = {}) {
     const p = this.players.get(id);
     if (!p || (p.chatAt || 0) > this.time) return { error:'Не так швидко.' };
     const radio = Number.isInteger(data.radio) && data.radio >= 0 && data.radio < RADIO.length ? data.radio : -1;
-    const text = radio >= 0 ? RADIO[radio] : String(data.text ?? '').replace(/[\p{C}<>]/gu,'').trim().slice(0,120);
+    if (radio < 0) return { error:'Лише радіокоманди.' };
+    const text = RADIO[radio];
     if (!text) return { error:'Порожнє повідомлення.' };
     p.chatAt = this.time + .6;
     const team = this.mode === 'bomb' && (data.team || radio >= 0) ? p.team : undefined;
@@ -1601,7 +1716,7 @@ export class Match {
         x: f(p.x), y: f(p.y), z: f(p.z), yaw: f(p.yaw), pitch: f(p.pitch), vx:f(p.vx), vz:f(p.vz), vy: f(p.vy), ground: p.ground,
         c:p.crouch, hp:p.hp, ar:Math.round(p.armor || 0), hm:p.helmet, kit:p.kit, k:p.kills, d:p.deaths,
         w:p.weapon, a:p.ammo[p.weapon], res:p.reserve[p.weapon] ?? 0, pri:p.primary, sec:p.secondary,
-        cash:p.cash, stock:[...p.stock], gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
+        cash:p.cash, stock:[...p.stock], bo:p.boost || 0, gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
         rc:f(p.recoil || 0), sc:p.scoped, team:p.team, act:f(p.act || 0), wait:p.waiting, reload: p.reloadAt, s: p.spawnSeq, respawn: p.respawnAt, ack: p.input.seq || 0 })),
       n: this.grenades.map(({ id, kind, x, y, z }) => ({ id, kind, x:f(x), y:f(y), z:f(z) })), e:this.events,
       rk: this.rockets.map(({ id, x, y, z, dx, dy, dz }) => ({ id, x:f(x), y:f(y), z:f(z), dx:f(dx), dy:f(dy), dz:f(dz) })),

@@ -38,7 +38,11 @@
       <section class="arenas" aria-labelledby="maps-title">
         <div class="section-head"><h2 id="maps-title">Арени</h2><span>Кожен сам за себе</span></div>
         <div class="cards" role="group" aria-label="Вибір арени">
-          <button class="arena featured" data-map="yarmarok" type="button" aria-pressed="false">
+          <button class="arena featured selected mega-card" data-map="mega" type="button" aria-pressed="true">
+            <div class="arena-art art-city art-mega"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">ВЕЛИКА КАРТА</span></div>
+            <div class="arena-copy"><strong>Новорічне місто RSOC</strong><span>Площа з ялинкою · ярмарок · депо · офіс · ковзанка</span></div>
+          </button>
+          <button class="arena" data-map="yarmarok" type="button" aria-pressed="false">
             <div class="arena-art art-city art-yarmarok"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">ЗАКЛАДКА БОМБИ</span></div>
             <div class="arena-copy"><strong>Різдвяний ярмарок</strong><span>Довга A · кетвок · мід · тунелі до B</span></div>
           </button>
@@ -46,7 +50,7 @@
             <div class="arena-art art-city"><span class="arena-check" aria-hidden="true">✓</span></div>
             <div class="arena-copy"><strong>Різдвяне місто</strong><span>Велике місто · три вулиці</span></div>
           </button>
-          <button class="arena selected" data-map="square" type="button" aria-pressed="true">
+          <button class="arena" data-map="square" type="button" aria-pressed="false">
             <div class="arena-art art-square"><span class="arena-check" aria-hidden="true">✓</span></div>
             <div class="arena-copy"><strong>Ялинкова площа</strong><span>Концертна сцена · нічний ярмарок</span></div>
           </button>
@@ -63,7 +67,7 @@
             <div class="arena-copy"><strong>Ковзанка</strong><span>Слизький лід · міст над прокатом</span></div>
           </button>
         </div>
-        <p class="arena-foot"><span class="small-dot" aria-hidden="true"></span> <span id="round-summary">5 хвилин або 20 фрагів</span><span class="sep">/</span> Відродження за 2 секунди</p>
+        <p class="arena-foot"><span class="small-dot" aria-hidden="true"></span> <span id="round-summary">5 хвилин або 20 фрагів</span><span class="sep">/</span> Відродження за 1,5 секунди · кевлар у подарунок</p>
       </section>
 
       <section class="lobby" aria-labelledby="lobby-title">
@@ -119,7 +123,6 @@
         </div>
         <div id="feed" class="feed"></div>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
-        <form id="chat-form" class="chat-form" hidden autocomplete="off"><span id="chat-scope">Усім</span><input id="chat-field" maxlength="120" placeholder="Повідомлення… Enter — надіслати, Esc — скасувати"></form>
         <div id="radio-menu" class="radio-menu" hidden></div>
       </div>
       <div id="player-labels" class="player-labels"></div>
@@ -161,7 +164,7 @@
         <div class="hud-center">
           <p id="combat-note" class="combat-note" hidden></p>
           <ol id="weapon-slots" class="weapon-slots"></ol>
-          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Y</kbd> Чат</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
+          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
         </div>
         <div class="hud-loadout">
           <div class="hud-card ammo" id="ammo-card">
@@ -252,7 +255,6 @@
       <div><dt>Закласти / розмінувати бомбу</dt><dd><kbd>Утримуй E</kbd></dd></div>
       <div><dt>Вигляд від третьої особи</dt><dd><kbd>V</kbd></dd></div>
       <div><dt>Рахунок / пауза</dt><dd><kbd>Tab</kbd> <kbd>Esc</kbd></dd></div>
-      <div><dt>Чат усім / команді</dt><dd><kbd>Y</kbd> <kbd>U</kbd></dd></div>
       <div><dt>Радіокоманди</dt><dd><kbd>Z</kbd> <kbd>X</kbd></dd></div>
     </dl>
     <label class="quality-row" for="quality">Якість графіки <select id="quality"><option value="high">Висока · світло й сяйво</option><option value="low">Швидка · для слабких ПК</option></select></label>

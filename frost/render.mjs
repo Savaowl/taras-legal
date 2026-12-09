@@ -1373,6 +1373,43 @@ export class Renderer {
     return chosen;
   }
 
+  bannerFallback(text) {
+    const label = 'banner:'+text;
+    if (this.signs.has(label)) return this.signs.get(label);
+    const surface = document.createElement('canvas');
+    surface.width = 1024; surface.height = 576;
+    const c = surface.getContext('2d');
+    const hue = [...text].reduce((a,ch) => a+ch.charCodeAt(0),0) % 4;
+    c.fillStyle = ['#ffffff','#f3f7ff','#fff8ec','#f2fff4'][hue];
+    c.fillRect(0,0,1024,576);
+    c.fillStyle = ['#1c6ef2','#e8452c','#12a150','#7a3cf0'][hue];
+    c.fillRect(0,0,1024,26);
+    c.fillStyle = '#121a24';
+    c.font = 'bold 74px Arial, sans-serif';
+    c.textBaseline = 'top';
+    const words = text.split(' '), lines = [];
+    let line = '';
+    for (const w of words) { const next = line ? line+' '+w : w; if (c.measureText(next).width > 900 && line) { lines.push(line); line = w; } else line = next; }
+    lines.push(line);
+    lines.slice(0,4).forEach((l,i) => c.fillText(l,62,80+i*90));
+    c.fillStyle = ['#1c6ef2','#e8452c','#12a150','#7a3cf0'][hue];
+    c.beginPath(); c.roundRect(62,452,330,76,38); c.fill();
+    c.fillStyle = '#fff'; c.font = 'bold 40px Arial, sans-serif'; c.textBaseline = 'middle';
+    c.fillText('Learn more →',96,491);
+    c.fillStyle = '#9aa6b2'; c.font = '24px Arial, sans-serif'; c.textAlign = 'right';
+    c.fillText('Sponsored · RSOC',990,500);
+    const gl = this.gl;
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,surface);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+    this.signs.set(label,texture);
+    return texture;
+  }
+
   siteMark(key) {
     const label = 'site:'+key;
     if (this.signs.has(label)) return this.signs.get(label);
@@ -1475,6 +1512,19 @@ export class Renderer {
       board.tri([sx+half,sy-.19,bz],[sx-half,sy+.2,bz],[sx+half,sy+.2,bz],0xffffff,[[0,0],[1,1],[0,1]]);
       this.draw(board,1,this.sign(label));
     }
+    // Banner slots (Flow art from public/banners/, an ad placeholder until the file exists).
+    for (const b of profile ? [] : map.banners || []) {
+      const art = this.image(b.src);
+      const texture = art.texture || this.bannerFallback(b.text);
+      const board = new Mesh();
+      const hw = b.w/2, hh = b.h/2;
+      const along = b.nz ? [1,0] : [0,1];
+      // Corners ordered so the picture reads left-to-right for someone facing the wall.
+      const s = b.nz ? b.nz : -b.nx;
+      const p = (u,v) => [b.x+along[0]*u*s,b.y+v,b.z+along[1]*u*s];
+      board.quad(p(-hw,-hh),p(hw,-hh),p(hw,hh),p(-hw,hh),0xffffff);
+      this.draw(board,1,texture);
+    }
     for (const [key,[cx,cz]] of profile ? [] : Object.entries(map.sites || {})) {
       const mark = new Mesh();
       mark.quad([cx-2.6,.075,cz+2.6],[cx+2.6,.075,cz+2.6],[cx+2.6,.075,cz-2.6],[cx-2.6,.075,cz-2.6],0xffffff);
@@ -1526,6 +1576,12 @@ export class Renderer {
           const t = (stamp*.6+k/3)%1;
           glow.sprite([item.x+Math.sin(t*9+k)*.05,bobY+.4+t*.5,item.z],.09+t*.08,tint(0xffffff,.22*(1-t)),right,up);
         }
+      } else if (item.kind === 'boosty') {
+        // Secret green Boosty jar: one scoop with water.
+        mesh.taper(item.x,bobY-.22,item.z,.2,.2,.42,0x3fbf4a,12);
+        mesh.taper(item.x,bobY+.2,item.z,.21,.19,.09,0xf4f7f2,12);
+        mesh.box(item.x,bobY-.04,item.z+.2,.26,.12,.02,0xffffff);
+        glow.sprite([item.x,bobY,item.z],1.6+Math.sin(stamp*5)*.2,tint(0x7cff5a,.45),right,up);
       } else {
         gift(mesh,item.x,bobY,item.z,.36,.3,.36,0x4f8d3e,0xf2d36b);
       }
@@ -1725,6 +1781,7 @@ export class Renderer {
 export function scenic(map, stamp = 0) {
   if (map === 'portal') return { x:12,y:7.3,z:19.5,yaw:-.91+Math.sin(stamp*.2)*.04,pitch:-.14,fov:.96 };
   if (map === 'depot') return { x:15.5,y:6.2,z:16.5,yaw:-.93+Math.sin(stamp*.17)*.04,pitch:-.24,fov:1.04 };
+  if (map === 'mega') return { x:Math.sin(stamp*.05)*27,y:14,z:Math.cos(stamp*.05)*27,yaw:-stamp*.05,pitch:-.36,fov:1.15 };
   if (map === 'yarmarok') return { x:6,y:11,z:30,yaw:-.3+Math.sin(stamp*.16)*.05,pitch:-.36,fov:1.1 };
   if (map === 'city') return { x:20,y:9,z:30,yaw:-.62+Math.sin(stamp*.16)*.04,pitch:-.2,fov:1.05 };
   if (map === 'rink') return { x:14,y:6.4,z:15,yaw:-.86+Math.sin(stamp*.18)*.04,pitch:-.2,fov:1.02 };

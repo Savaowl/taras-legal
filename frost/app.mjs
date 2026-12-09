@@ -31,7 +31,7 @@ const settings = {
   set(key, value) { try { localStorage.setItem(`frost:${key}`,value); } catch { /* The session still works. */ } },
 };
 
-let map = 'square';
+let map = 'mega';
 let action = 'create';
 let avatar = settings.get('avatar');
 let hero = playerHero(settings.get('hero') || undefined,Boolean(avatar));
@@ -1087,7 +1087,6 @@ window.addEventListener('mouseup', event => {
 });
 canvas.addEventListener('contextmenu', event => event.preventDefault());
 document.addEventListener('keydown', event => {
-  if (event.target === chatField) return;
   if (session && shop.open) { shopKey(event); return; }
   if (session && engaged() && !event.repeat && chatKeys(event)) return;
   if (session && event.code === 'Escape' && !$('resume-hint').hidden && !shop.open) { showPause(); return; }
@@ -1514,7 +1513,7 @@ function receive(state) {
     if (e.type === 'pick' && e.to === current.id) {
       if (!sfx('coin',.6)) { tone(660,990,.12,.04,'sine'); tone(990,1320,.14,.03,'sine',.08); }
       voice('power_up',.6,.15);
-      combatNote(e.kind === 'tea' ? `+${PICKUPS.tea.heal} HP · ${PICKUPS.tea.name}` : `${PICKUPS.gift.name} · граната й +100 жет.`);
+      combatNote(e.kind === 'tea' ? `+${PICKUPS.tea.heal} HP · ${PICKUPS.tea.name}` : e.kind === 'boosty' ? 'BOOSTY · jedna miarka z wodą · швидкість і стрибки 12 с' : `${PICKUPS.gift.name} · граната й +100 жет.`);
     }
     if (e.type === 'frag') {
       const victim = state.p.find(p => p.id === e.toId);
@@ -1551,6 +1550,8 @@ function receive(state) {
     }
     if (e.type === 'live') voice('war_go_go_go',.85);
     if (e.type === 'chat') showChat(e);
+    if (e.type === 'egg') easterEgg(e,current);
+    if (e.type === 'shot' && e.from === current.id) bannerShots(e,current);
     if (e.type === 'hit' && e.hs) {
       const victim = state.p.find(p => p.id === e.to);
       if (victim) headshotSound(.14/(1+Math.hypot(you.x-victim.x,you.z-victim.z)*.12),e.helm && victim.hp > 0);
@@ -1784,9 +1785,8 @@ function updateHud() {
   }
 }
 
-// Chat (Y — everyone, U — team) and CS-style radio menus (Z, X).
-const chatField = $('chat-field');
-let chatTeam = false, radioMenu = null, radioTimer = 0;
+// CS-style radio menus (Z, X). Text chat was removed on request.
+let radioMenu = null, radioTimer = 0;
 function chatKeys(event) {
   if (radioMenu && /^Digit[1-9]$/.test(event.code)) {
     const index = RADIO_MENUS[radioMenu][Number(event.code.slice(5))-1];
@@ -1797,7 +1797,6 @@ function chatKeys(event) {
   }
   if (RADIO_MENUS[event.code]) { event.preventDefault(); radioMenu === event.code ? closeRadio() : openRadio(event.code); return true; }
   if (radioMenu && event.code === 'Escape') { closeRadio(); return false; }
-  if (event.code === 'KeyY' || event.code === 'KeyU') { event.preventDefault(); openChat(event.code === 'KeyU'); return true; }
   return false;
 }
 function openRadio(code) {
@@ -1810,26 +1809,6 @@ function openRadio(code) {
   radioTimer = setTimeout(closeRadio,5000);
 }
 function closeRadio() { radioMenu = null; $('radio-menu').hidden = true; clearTimeout(radioTimer); }
-function openChat(team) {
-  chatTeam = team && session?.state?.mode === 'bomb';
-  keys.clear();
-  pointerDown = false;
-  $('chat-scope').textContent = chatTeam ? 'Команді' : 'Усім';
-  $('chat-form').hidden = false;
-  chatField.value = '';
-  chatField.focus({ preventScroll:true });
-}
-function closeChat() { $('chat-form').hidden = true; chatField.blur(); }
-chatField.addEventListener('keydown', event => {
-  event.stopPropagation();
-  if (event.key === 'Escape') { event.preventDefault(); closeChat(); }
-});
-$('chat-form').addEventListener('submit', event => {
-  event.preventDefault();
-  const text = chatField.value.trim();
-  closeChat();
-  if (text) sendChat({ text,team:chatTeam });
-});
 async function sendChat(data) {
   const current = session;
   if (!current) return;
@@ -1852,6 +1831,43 @@ function showChat(e) {
   setTimeout(() => row.classList.add('old'),9000);
   setTimeout(() => row.remove(),10000);
   if (e.r >= 0) { tone(1700,1500,.05,.03,'square'); tone(900,900,.08,.02,'square',.06); } else tone(1200,1500,.04,.02,'sine');
+}
+
+// Easter eggs. Server-side: the tree star, all snowmen, the Boosty jar in the secret room.
+function easterEgg(e, current) {
+  const mine = e.from === current.id || e.to === current.id;
+  if (e.k === 'star') {
+    announceText([`${e.n} запалив зірку на ялинці!`],'Щедрик, щедрик, щедрівочка…');
+    for (let i=0;i<6;i++) current.effects.push({ type:'burst',kind:4,x:Math.sin(i)*3,y:9+Math.random()*3,z:Math.cos(i)*3,id:-1e6-i-Math.random(),at:clock });
+    try { const tune = new Audio('audio/shchedryk.ogg'); tune.volume = muted ? 0 : .5; tune.play().catch(() => {}); setTimeout(() => tune.pause(),16000); } catch {}
+  }
+  if (e.k === 'boosty') {
+    if (mine) say('Jedna miarka z wodą.',[],.2);
+    else announceText([`${e.n} знайшов секретний Boosty`],'Hint: південно-східний кут міста');
+  }
+  if (e.k === 'snowman' && mine && e.have < e.of) combatNote(`Сніговик ${e.have} з ${e.of} ☃`);
+  if (e.k === 'snowmen') {
+    announceText([`${e.n} — Мисливець на сніговиків!`],mine ? '+2000 жетонів і Boosty на 15 с' : 'Влучив у всіх сніговиків міста');
+    if (mine) sfx('levelup',.6);
+  }
+}
+// Shoot the same ad banner three times and it answers like the voiceovers.
+function bannerShots(e, current) {
+  const banners = MAPS[current.map].banners;
+  if (!banners) return;
+  for (const end of e.b || []) {
+    const index = banners.findIndex(b => (b.nz ? Math.abs(end[2]-b.z) < .25 && Math.abs(end[0]-b.x) < b.w/2 : Math.abs(end[0]-b.x) < .25 && Math.abs(end[2]-b.z) < b.w/2) && Math.abs(end[1]-b.y) < b.h/2);
+    if (index < 0) continue;
+    current.bannerHits ||= {};
+    current.bannerHits[index] = (current.bannerHits[index] || 0)+1;
+    if (current.bannerHits[index] % 3 === 0) {
+      const lines = ['Learn more about it.','Many people may not even know it exists.','Have you ever heard of it?','You might want to check this out.'];
+      const line = lines[(current.bannerHits[index]/3-1) % lines.length];
+      say(line,[],.2);
+      combatNote(`«${line}»`);
+    }
+    break;
+  }
 }
 
 const DEATH_ADS = [
@@ -1961,10 +1977,12 @@ function renderMatch(dt) {
   const moving = canMove && !frozen && Boolean(input.forward || input.side);
   if (current.simulation) {
     Object.assign(predicted,you);
+    predicted.boost = you.bo;
     if (canMove && !frozen && active) move(predicted,input,MAPS[current.map],current.accumulator);
   }
   else if (canMove && !frozen) {
     predicted.slow = you.slow;
+    predicted.boost = you.bo;
     move(predicted,input,MAPS[current.map],dt);
     const lag = Math.min(.12,Math.max(0,clock-current.lastFrame+.04));
     const target = { ...you };
