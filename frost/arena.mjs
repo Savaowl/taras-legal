@@ -345,7 +345,7 @@ export const WEAPONS = [
   gun('P90','smg',2350,null,21,.066,50,100,.75,245,{ detail:'Магазин на 50', color:0x3b3f2f }),
   gun('Galil','rifle',2000,'T',30,.09,35,90,.775,240,{ detail:'Дешева гвинтівка Грінчів', color:0x4a4436 }),
   gun('FAMAS','rifle',2250,'CT',30,.09,25,90,.7,240,{ detail:'Дешева гвинтівка Варти', color:0x2f3236 }),
-  gun('AK-47','rifle',2500,'T',36,.1,30,90,.775,221,{ detail:'Хедшот — фраг навіть у шоломі', color:0x8a5a30, recoil:.016, maxRecoil:.095 }),
+  gun('AK-47','rifle',2500,'T',36,.1,30,90,.775,221,{ detail:'Найсильніший хедшот серед гвинтівок', head:4.7, color:0x8a5a30, recoil:.016, maxRecoil:.095 }),
   gun('M4A1','rifle',3100,'CT',32,.09,30,90,.7,230,{ detail:'Точна гвинтівка Варти', color:0x2b2e31, spread:.005 }),
   gun('SG 552','rifle',3500,'T',33,.09,30,90,.7,235,{ detail:'Гвинтівка з прицілом', color:0x3a3d33, scope:[.85] }),
   gun('AUG','rifle',3500,'CT',32,.09,30,90,.7,240,{ detail:'Гвинтівка з прицілом', color:0x4b5640, scope:[.85] }),
@@ -397,6 +397,8 @@ export const CROUCH = 1.22;
 export const MAX_PLAYERS = 20;
 export const MAX_BOTS = 8;
 export const SHIELD = 2.5;
+// Party tuning: guns deal 60% of CS damage, so fights last ~1.7x longer. The AWP still kills with one body shot.
+export const TOUGHNESS = .6;
 export const DEFAULT_RULES = Object.freeze({ minutes:5, frags:20, closes:0, bots:0, skill:1, mode:'dm', rounds:8 });
 export const MODES = { dm:'Deathmatch', bomb:'Закладка бомби' };
 export const TEAMS = { T:{ name:'Грінчі', color:'#ff7a6b' }, CT:{ name:'Святкова варта', color:'#79c7ff' } };
@@ -996,7 +998,7 @@ export class Match {
       if (target) {
         const falloff = length > w.range*.5 ? 1-.3*(length-w.range*.5)/(w.range*.5) : 1;
         const entry = damage.get(target) || { amount:0, zone:'legs' };
-        entry.amount += w.damage*falloff*(zone === 'head' ? w.head : zone === 'legs' ? .75 : 1);
+        entry.amount += w.damage*(w.damage >= 100 ? 1 : TOUGHNESS)*falloff*(zone === 'head' ? w.head : zone === 'legs' ? .75 : 1);
         if (zone === 'head' || (zone === 'body' && entry.zone === 'legs')) entry.zone = zone;
         damage.set(target,entry);
       }
@@ -1025,7 +1027,7 @@ export class Match {
       backstab = (theirs[0]*(best.x-p.x)+theirs[2]*(best.z-p.z))/Math.max(bestDist,.01) > .45;
     }
     this.event('slash',{ from:p.id, hit:best ? 1 : 0, x:p.x, z:p.z });
-    if (best) this.hurt(best,p,backstab ? 195 : w.damage,{ w:KNIFE, hs:backstab, pen:.85 });
+    if (best) this.hurt(best,p,backstab ? 195 : Math.round(w.damage*TOUGHNESS),{ w:KNIFE, hs:backstab, pen:.85 });
   }
 
   launch(p, w) {

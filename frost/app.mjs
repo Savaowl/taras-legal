@@ -24,6 +24,11 @@ const tokenFormat = new Intl.NumberFormat('uk-UA');
 const TG = window.Telegram?.WebApp?.initData ? window.Telegram.WebApp : null;
 const API = String(window.FROST_SERVER || '').replace(/\/+$/,'');
 const ROOMS = !TG || Boolean(API);
+// Render's free plan sleeps after 15 idle minutes and needs up to a minute to wake.
+// Knock as soon as the lobby opens, so the server is up by the time someone presses «Створити».
+let serverAwake = false;
+const wakeServer = () => fetch(API+'/api/sounds',{ cache:'no-store',signal:AbortSignal.timeout(70000) }).then(r => { serverAwake = r.ok; }).catch(() => {});
+if (ROOMS) wakeServer();
 const grenadeIcons = ['✹','✦','❄','☁'];
 const presses = [0,0,0,0];
 const settings = {
@@ -191,7 +196,7 @@ let storedLoaded = false;
 async function loadServerSounds() {
   try {
     // In Telegram the sounds live on the game server (FROST_SERVER), not in the public Mini App build.
-    const base = TG && API ? API : '';
+    const base = API;
     const list = await (await fetch(TG && !API ? 'audio/cs/index.json' : base+'/api/sounds')).json();
     const at = url => url.startsWith('/') ? base+url : url;
     if (list.lobby) { lobbyTrack = at(list.lobby); if (lobbyPlayer && !importedMusicUrl) { lobbyPlayer.src = lobbyTrack; updateTrack(); } }
@@ -798,9 +803,22 @@ $('room-form').addEventListener('submit', async event => {
     enableSound();
     roomButton.disabled = true;
     tabs.forEach(tab => { tab.disabled = true; });
-    const response = await fetch(API+'/api/room',{ method:'POST',headers:{ 'Content-Type':'application/json' },
-      body:JSON.stringify({ action,code:codeField.value,map,name:playerName(),hero,avatar:hero === 'custom' ? avatar : undefined,rules:configuration.rules }),signal:AbortSignal.timeout(9000) });
-    const data = await response.json();
+    const payload = JSON.stringify({ action,code:codeField.value,map,name:playerName(),hero,avatar:hero === 'custom' ? avatar : undefined,rules:configuration.rules });
+    let response, data;
+    const until = Date.now()+90_000;
+    for (let attempt=0;;attempt++) {
+      try {
+        response = await fetch(API+'/api/room',{ method:'POST',headers:{ 'Content-Type':'application/json' },body:payload,signal:AbortSignal.timeout(serverAwake ? 12000 : 25000) });
+        data = await response.json();
+        if (response.status < 500) break;
+      } catch (error) { if (Date.now() > until) throw error; }
+      if (Date.now() > until) break;
+      status('form-status','Сервер гри прокидається після сну — зачекай до хвилини, кімната відкриється сама…');
+      $('form-status').classList.add('invite-note');
+      await new Promise(resolve => setTimeout(resolve,attempt ? 3000 : 1000));
+    }
+    serverAwake = true;
+    status('form-status');
     if (!response.ok) throw Error(data.error || 'Не вдалося підключитися.');
     start(data);
     const current = session;
