@@ -12,6 +12,8 @@ const modelSources = new Map();
 const IDENTITY = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
 // Surface flags ride in the u texture coordinate of untextured geometry.
 const GLOSS = 2, GLOW = 4;
+// Procedural surface patterns drawn by the world shader (material id rides in the v coordinate).
+const BRICK = 1, PLANK = 2, PLASTER = 3, SHINGLE = 4, STONE = 5;
 const MOON = (() => { const v = [-.36,.62,-.7]; const l = Math.hypot(...v); return v.map(c => c/l); })();
 
 function rng(seed) {
@@ -24,24 +26,32 @@ function rng(seed) {
 class Mesh {
   vertices = [];
   flag = 0;
+  surface = 0;
   bulbs = [];
   lamps = [];
   shades = [];
 
   tri(a, b, c, color, uv) {
     const col = typeof color === 'number' ? rgb(color) : color;
-    const f = this.flag, v = this.vertices;
+    const f = this.flag, m = this.surface*2, v = this.vertices;
     const r = col[0], g = col[1], bl = col[2];
     if (uv) {
-      v.push(a[0],a[1],a[2],r,g,bl,uv[0][0]+f,uv[0][1], b[0],b[1],b[2],r,g,bl,uv[1][0]+f,uv[1][1], c[0],c[1],c[2],r,g,bl,uv[2][0]+f,uv[2][1]);
+      v.push(a[0],a[1],a[2],r,g,bl,uv[0][0]+f,uv[0][1]+m, b[0],b[1],b[2],r,g,bl,uv[1][0]+f,uv[1][1]+m, c[0],c[1],c[2],r,g,bl,uv[2][0]+f,uv[2][1]+m);
     } else {
-      v.push(a[0],a[1],a[2],r,g,bl,f,0, b[0],b[1],b[2],r,g,bl,f,0, c[0],c[1],c[2],r,g,bl,f,0);
+      v.push(a[0],a[1],a[2],r,g,bl,f,m, b[0],b[1],b[2],r,g,bl,f,m, c[0],c[1],c[2],r,g,bl,f,m);
     }
   }
 
   quad(a, b, c, d, color) {
     this.tri(a, b, c, color, [[0, 0], [1, 0], [1, 1]]);
     this.tri(a, c, d, color, [[0, 0], [1, 1], [0, 1]]);
+  }
+
+  paint(surface, draw) {
+    const previous = this.surface;
+    this.surface = surface;
+    draw();
+    this.surface = previous;
   }
 
   with(flag, draw) {
@@ -268,6 +278,133 @@ function portal(mesh, { x,z }) {
   });
 }
 
+// A snowy little house: textured walls on a stone plinth, a gable roof with shingles and a snow cap,
+// framed windows with sills and shutters, a door with a wreath and a lamp, a chimney, eave lights.
+const FACADES = [
+  [0xd9c7a8,PLASTER],[0xb5523f,BRICK],[0x9a6a4a,PLANK],[0x7f99ad,PLASTER],[0xc7d0c3,PLANK],
+  [0x8e3f36,BRICK],[0xe7dcc9,PLASTER],[0x6f8a6e,PLANK],[0xc99a6a,PLASTER],[0x5d6f86,PLANK],
+];
+const ROOFS = [0x7a2e2a,0x4a4f5c,0x5b3a2a,0x2f4a57,0x6b5040];
+const SHUTTERS = [0x2f6a4f,0x7a2b2b,0x2c4f7a,0x3c3c3c,0x9a6b2c];
+function facePlate(mesh, f, t, y, w, h, out, color) {
+  const cx = f.x+f.tx*t+f.nx*out, cz = f.z+f.tz*t+f.nz*out;
+  const ax = f.tx*w/2, az = f.tz*w/2;
+  mesh.quad([cx-ax,y,cz-az],[cx+ax,y,cz+az],[cx+ax,y+h,cz+az],[cx-ax,y+h,cz-az],color);
+}
+function faceBox(mesh, f, t, y, w, h, depth, color) {
+  const cx = f.x+f.tx*t+f.nx*depth/2, cz = f.z+f.tz*t+f.nz*depth/2;
+  mesh.box(cx,y,cz,f.tx ? w : depth,h,f.tx ? depth : w,color);
+}
+function houseWindow(mesh, f, t, y, rnd, shutter, lit) {
+  const w = .82, h = 1.08;
+  facePlate(mesh,f,t,y-.09,w+.2,h+.18,.025,0xf0ece4);
+  mesh.with(lit ? GLOW : GLOSS,() => facePlate(mesh,f,t,y,w,h,.04,lit ? (rnd() < .5 ? 0xffc178 : 0xf0a45e) : 0x26384c));
+  facePlate(mesh,f,t,y+h*.52,w,.06,.05,0xf0ece4);
+  facePlate(mesh,f,t-.03,y,.06,h,.05,0xf0ece4);
+  faceBox(mesh,f,t,y-.16,w+.3,.09,.2,0xd8d2c6);
+  faceBox(mesh,f,t,y-.07,w+.26,.05,.17,SNOW);
+  if (shutter) for (const s of [-1,1]) {
+    facePlate(mesh,f,t+s*(w/2+.24),y-.04,.38,h+.08,.03,shutter);
+    for (let i=0;i<4;i++) facePlate(mesh,f,t+s*(w/2+.24),y+.08+i*.25,.3,.04,.04,tint(shutter,.7));
+  }
+}
+function houseDoor(mesh, f, t, rnd, color) {
+  facePlate(mesh,f,t,.55,1.24,2.2,.025,0xefe9de);
+  mesh.paint(PLANK,() => facePlate(mesh,f,t,.55,1.0,2.02,.045,color));
+  facePlate(mesh,f,t+.32,1.5,.07,.07,.06,0xe2c072);
+  faceBox(mesh,f,t,0,1.6,.55,.55,0x8f9297);
+  faceBox(mesh,f,t,.55,1.5,.06,.5,SNOW);
+  // Wreath with a red bow.
+  for (let i=0;i<10;i++) {
+    const a = i/10*TAU;
+    facePlate(mesh,f,t+Math.cos(a)*.21,2.0+Math.sin(a)*.21,.14,.14,.07,i%3 ? 0x2f6b3a : 0x3c8048);
+  }
+  facePlate(mesh,f,t,1.73,.16,.12,.08,0xd23a3a);
+  // Little porch lamp.
+  mesh.with(GLOW,() => faceBox(mesh,f,t+.85,2.25,.18,.26,.2,0xffd59a));
+  mesh.lamps.push([f.x+f.tx*(t+.85)+f.nx*.5,2.3,f.z+f.tz*(t+.85)+f.nz*.5,1,.72,.42,5.2]);
+}
+function cottage(mesh, x, z, w, d, h, rnd, o = {}) {
+  const [color,surf] = o.facade || FACADES[Math.floor(rnd()*FACADES.length)];
+  const roof = o.roof ?? ROOFS[Math.floor(rnd()*ROOFS.length)];
+  const shutter = rnd() < .6 ? SHUTTERS[Math.floor(rnd()*SHUTTERS.length)] : 0;
+  const alongX = w >= d, span = alongX ? d : w, len = alongX ? w : d;
+  const trim = 0xf2eee6;
+  mesh.paint(surf,() => mesh.box(x,0,z,w,h,d,color));
+  mesh.paint(STONE,() => mesh.box(x,0,z,w+.1,.55,d+.1,0x7b7d82));
+  for (const sx of [-1,1]) for (const sz of [-1,1]) mesh.box(x+sx*w/2,.55,z+sz*d/2,.18,h-.7,.18,trim);
+  mesh.box(x,h-.2,z,w+.16,.2,d+.16,trim);
+  // Gable roof along the long side.
+  const rise = Math.min(2.7,span*.52+.35), ov = .38, top = h+rise, eave = h-.02-ov*rise/(span/2);
+  const L0 = -len/2-.3, L1 = len/2+.3, H = span/2+ov;
+  const P = (along, across, y) => alongX ? [x+along,y,z+across] : [x+across,y,z+along];
+  mesh.paint(SHINGLE,() => {
+    for (const s of [-1,1]) mesh.quad(P(L0,s*H,eave),P(L1,s*H,eave),P(L1,0,top),P(L0,0,top),tint(roof,s < 0 ? .95 : 1.05));
+  });
+  // Snow cap on the upper part of both slopes, plus a soft snow ridge.
+  for (const s of [-1,1]) {
+    const k = .62, sy = top-(top-eave)*k+.06, sa = s*H*k;
+    mesh.quad(P(L0+.05,sa,sy),P(L1-.05,sa,sy),P(L1-.05,0,top+.07),P(L0+.05,0,top+.07),SNOW);
+    mesh.quad(P(L0+.05,sa,sy),P(L1-.05,sa,sy),P(L1-.05,sa*1.04,sy-.09),P(L0+.05,sa*1.04,sy-.09),0xd3e2ea);
+  }
+  // Gable ends.
+  mesh.paint(surf,() => { for (const e of [-1,1]) mesh.tri(P(e*len/2,-span/2,h),P(e*len/2,span/2,h),P(e*len/2,0,top-.05),tint(color,.92)); });
+  for (const e of [-1,1]) mesh.box(...(alongX ? [x+e*(len/2+.18),top-.2,z] : [x,top-.2,z+e*(len/2+.18)]),.12,.12,.12,trim);
+  // Chimney.
+  if (rnd() < .7) {
+    const ca = (rnd()-.5)*len*.5, cs = span*.22*(rnd() < .5 ? -1 : 1);
+    const [cx,,cz] = P(ca,cs,0);
+    mesh.paint(BRICK,() => mesh.box(cx,h,cz,.6,rise+.7,.6,0x8e4a3a));
+    mesh.box(cx,h+rise+.7,cz,.74,.12,.74,0x4a4a4a);
+    mesh.box(cx,h+rise+.82,cz,.62,.1,.62,SNOW);
+  }
+  // Windows and doors on both long faces (and gable ends of free-standing houses).
+  const faces = [];
+  for (const s of [-1,1]) faces.push(alongX ? { x, z:z+s*d/2, nx:0, nz:s, tx:1, tz:0, len:w } : { x:x+s*w/2, z, nx:s, nz:0, tx:0, tz:1, len:d });
+  if (o.ends) for (const s of [-1,1]) faces.push(alongX ? { x:x+s*w/2, z, nx:s, nz:0, tx:0, tz:1, len:d } : { x, z:z+s*d/2, nx:0, nz:s, tx:1, tz:0, len:w });
+  const floors = h > 5.4 ? [1.25,3.95] : h > 3.2 ? [1.2] : [];
+  const door = SHUTTERS[Math.floor(rnd()*SHUTTERS.length)];
+  for (const f of faces) {
+    // Faces looking out of the arena are never seen: no windows there.
+    if (o.edge && ((f.nx && Math.sign(f.nx) === Math.sign(f.x) && Math.abs(f.x) > o.edge) || (f.nz && Math.sign(f.nz) === Math.sign(f.z) && Math.abs(f.z) > o.edge))) continue;
+    const slots = Math.floor((f.len-.8)/2.05);
+    if (slots < 1) continue;
+    const step = (f.len-.8)/slots, doorAt = o.doors === false || f.len < 3 ? -1 : Math.floor(rnd()*slots);
+    floors.forEach((y,fi) => {
+      for (let i=0;i<slots;i++) {
+        const t = -f.len/2+.4+step*(i+.5);
+        if (fi === 0 && i === doorAt) { houseDoor(mesh,f,t,rnd,door); continue; }
+        houseWindow(mesh,f,t,y,rnd,shutter,rnd() < .62);
+      }
+    });
+  }
+  // Fairy lights under the eaves.
+  if (rnd() < (o.lights ?? .5)) {
+    for (const s of [-1,1]) {
+      for (let a=L0+.4,i=0;a<L1-.3;a+=.62,i++) {
+        const sag = Math.sin(((a-L0)/(L1-L0))*Math.PI*Math.max(1,Math.round(len/3)))*.08;
+        const p = P(a,s*(H-.05),eave-.12-Math.abs(sag));
+        const c = ornament[i % ornament.length];
+        mesh.with(GLOW,() => mesh.box(p[0],p[1],p[2],.09,.13,.09,c));
+        if (i % 4 === 0) mesh.bulbs.push([p[0],p[1]+.05,p[2],c,.3]);
+      }
+    }
+  }
+}
+
+// Market-town walls become rows of little houses of different colours, heights and roofs.
+function rowHouses(mesh, b, rnd, edge) {
+  const alongX = b.w >= b.d, len = alongX ? b.w : b.d;
+  let start = -len/2;
+  while (start < len/2-.01) {
+    let seg = Math.min(len/2-start, 4.4+Math.floor(rnd()*3)*2.2);
+    if (len/2-(start+seg) < 3.2) seg = len/2-start;
+    const mid = start+seg/2, h = b.h+rnd()*.9;
+    cottage(mesh,alongX ? b.x+mid : b.x,alongX ? b.z : b.z+mid,alongX ? seg : b.w,alongX ? b.d : seg,h,rnd,{ lights:.4, ends:seg === len, edge });
+    start += seg;
+  }
+}
+
 // Market-town walls: plaster blocks with a stone base, snowy coping and a few lit windows.
 function wallBlock(mesh, b, rnd) {
   const tones = [0x6d5a4c,0x58606c,0x76604a,0x4f5a52];
@@ -389,7 +526,8 @@ function mapMesh(id) {
         Math.abs(z) < 2.4*k || Math.abs(x) < 2.4*k || Math.hypot(x,z) < 7*k;
       const colors = onPath ? [0x6f889a,0x7990a1,0x8198a8,0x728b9c] : [0xa9bdcb,0xb3c6d3,0xadc2d1,0xbacbd7];
       const tx = x+(Math.floor((z+bounds)/1.24)%2)*.59, top = -.04+rnd()*.024+.053;
-      mesh.blot(tx,top,z,1.218,1.217,colors[Math.floor(rnd()*colors.length)]);
+      const tile = colors[Math.floor(rnd()*colors.length)];
+      if (onPath) mesh.paint(STONE,() => mesh.blot(tx,top,z,1.218,1.217,tile)); else mesh.blot(tx,top,z,1.218,1.217,tile);
     }
   }
   if (rails) {
@@ -468,7 +606,7 @@ function mapMesh(id) {
       }
     }
     if (b.kind === 'tree') tree(mesh);
-    if (b.kind === 'stall') stall(mesh,b,i);
+    if (b.kind === 'stall') mesh.paint(PLANK,() => stall(mesh,b,i));
     if (b.kind === 'train') train(mesh,b,i,id === 'portal');
     if (b.kind === 'portal') portal(mesh,b);
     if (b.kind === 'snowman') snowman(mesh,b,i);
@@ -477,9 +615,9 @@ function mapMesh(id) {
     if (b.kind === 'pine') pine(mesh,b);
     if (b.kind === 'bench') bench(mesh,b);
     if (b.kind === 'lamp') lampPost(mesh,b.x,b.z);
-    if (b.kind === 'wall') wallBlock(mesh,b,rnd);
+    if (b.kind === 'wall') rowHouses(mesh,b,rnd,map.size-1);
     if (b.kind === 'house') {
-      building(mesh,b.x,b.z,b.w,b.d,b.h,rnd);
+      cottage(mesh,b.x,b.z,b.w,b.d,b.h,rnd,{ ends:true });
       lights(mesh,b.x-b.w/2,b.z+b.d/2+.05,b.x+b.w/2,b.z+b.d/2+.05,b.h-.4,Math.round(b.w*1.6),.25);
       lights(mesh,b.x-b.w/2,b.z-b.d/2-.05,b.x+b.w/2,b.z-b.d/2-.05,b.h-.4,Math.round(b.w*1.6),.25);
     }
@@ -512,9 +650,10 @@ function mapMesh(id) {
   }
   for (let p=-(map.size+7);p<=map.size+8;p+=6.7) {
     const setback = map.size+5.7;
-    building(mesh,p,-setback-rnd()*2,5+rnd()*1.6,5,3.9+rnd()*4.1,rnd);
-    building(mesh,-setback-rnd()*1.6,p,5.2,5,3.8+rnd()*3.6,rnd);
-    building(mesh,setback+rnd()*2,p,5.7,5.3,4+rnd()*3.4,rnd);
+    cottage(mesh,p,-setback-rnd()*2,5.6+rnd()*1.2,4.6,rnd() < .5 ? 3.6 : 6,rnd,{ ends:true, lights:.55, edge:map.size });
+    cottage(mesh,-setback-rnd()*1.6,p,4.6,5.6+rnd()*1.2,rnd() < .5 ? 3.6 : 6,rnd,{ ends:true, lights:.55, edge:map.size });
+    cottage(mesh,setback+rnd()*2,p,4.6,5.6+rnd()*1.2,rnd() < .5 ? 3.6 : 6,rnd,{ ends:true, lights:.55, edge:map.size });
+    if (map.size < 40) cottage(mesh,p,setback+rnd()*2,5.6+rnd()*1.2,4.6,rnd() < .5 ? 3.6 : 6,rnd,{ ends:true, lights:.55, edge:map.size });
   }
   for (let i = 0; i < 32; i++) {
     const x = (i%2 ? -1 : 1)*(map.size+1.1+rnd()*1.6);
@@ -588,6 +727,40 @@ uniform vec4 uLightPos[${LIGHTS}];
 uniform vec3 uLightCol[${LIGHTS}];
 
 float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233)))*43758.5453); }
+float noise2(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(hash(i), hash(i+vec2(1.0,0.0)), f.x), mix(hash(i+vec2(0.0,1.0)), hash(i+vec2(1.0,1.0)), f.x), f.y); }
+// Brick, planks, plaster, roof shingles and stone, worked out from the world position.
+float surfacePattern(float kind, vec3 P, vec3 N, float depth) {
+  vec3 A = abs(N);
+  vec2 wall = vec2(A.x > A.z ? P.z : P.x, P.y);
+  vec2 uv = A.y > 0.75 ? P.xz : wall;
+  float k = 1.0;
+  if (kind < 1.5) {
+    vec2 b = uv * vec2(3.7, 11.5);
+    float row = floor(b.y); b.x += mod(row, 2.0) * 0.5;
+    vec2 f = fract(b);
+    float m = smoothstep(0.03, 0.08, f.x) * smoothstep(0.03, 0.08, 1.0 - f.x) * smoothstep(0.06, 0.16, f.y) * smoothstep(0.06, 0.16, 1.0 - f.y);
+    k = mix(0.66, 0.84 + 0.3 * hash(floor(b)), m);
+  } else if (kind < 2.5) {
+    float y = uv.y * 4.4, row = floor(y), f = fract(y);
+    float seg = floor(uv.x / 2.7 + hash(vec2(row, 3.0)));
+    k = (0.86 + 0.2 * hash(vec2(row, seg))) * mix(0.66, 1.0, smoothstep(0.0, 0.14, f)) * (0.95 + 0.05 * sin(uv.x * 21.0 + hash(vec2(seg, row)) * 40.0));
+  } else if (kind < 3.5) {
+    k = 0.88 + 0.14 * noise2(uv * 2.1) + 0.06 * noise2(uv * 12.0);
+  } else if (kind < 4.5) {
+    vec2 b = vec2(wall.x * 3.1, P.y * 5.2);
+    float row = floor(b.y); b.x += mod(row, 2.0) * 0.5;
+    vec2 f = fract(b);
+    k = (0.8 + 0.3 * hash(floor(b))) * mix(0.62, 1.0, smoothstep(0.0, 0.32, f.y)) * mix(0.78, 1.0, smoothstep(0.0, 0.07, min(f.x, 1.0 - f.x)));
+  } else {
+    vec2 b = uv * vec2(2.3, 3.2);
+    float row = floor(b.y); b.x += hash(vec2(row, 7.0));
+    vec2 f = fract(b);
+    float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
+    k = (0.8 + 0.3 * hash(floor(b))) * mix(0.58, 1.0, smoothstep(0.02, 0.11, edge));
+  }
+  return mix(0.9, k, clamp(1.0 - depth / 60.0, 0.0, 1.0));
+}
 
 void main(){
   if (uMode == 4 || uMode == 6 || uMode == 7) {
@@ -645,6 +818,8 @@ void main(){
 #endif
   vec3 V = normalize(uEye - vWorld);
   if (dot(N, V) < 0.0) N = -N;
+  float kind = uMode == 0 ? floor(vUV.y / 2.0) : 0.0;
+  if (kind > 0.5) base *= surfacePattern(kind, vWorld, N, vDepth);
   vec3 ambient = mix(vec3(0.46,0.5,0.64), vec3(0.7,0.76,0.92), N.y*0.5+0.5) * uAmbient;
   float moon = max(dot(N, uMoon), 0.0);
   vec3 light = ambient + vec3(0.34,0.4,0.56) * moon;

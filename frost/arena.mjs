@@ -1213,10 +1213,11 @@ export class Match {
         if (g.kind === 3) { this.smokes.push({ id:g.id, x:g.x, y:g.y+1.2, z:g.z, r:SMOKE.radius, born:this.time, until:this.time+SMOKE.life }); return false; }
         for (const p of this.players.values()) {
           if (p.hp <= 0) continue;
-          const delta = [p.x - g.x, p.y + 0.9 - g.y, p.z - g.z];
+          // A flash is about the eyes; the other grenades hit the body.
+          const delta = [p.x - g.x, p.y + (g.kind === 1 ? eyeHeight(p) : 0.9) - g.y, p.z - g.z];
           const dist = Math.hypot(...delta);
           const ray = delta.map(v => v / Math.max(dist,0.01));
-          const range = [5.2,10,5.2][g.kind];
+          const range = [5.2,26,5.2][g.kind];
           if (dist > range || wallDistance(this.map,[g.x,g.y,g.z],ray,dist) < dist-.02) continue;
           const power = 1-dist/range;
           if (g.kind === 0) {
@@ -1231,7 +1232,10 @@ export class Match {
           if (g.kind === 1) {
             const look = direction(p.yaw,p.pitch);
             const facing = look.reduce((sum,v,i)=>sum-v*ray[i],0);
-            if (dist < 2.3 || facing > .38) p.flashUntil = this.time+.5+1.6*Math.max(power,facing > .7 ? .8 : .3);
+            // Looking at it: a full white-out of up to ~4 s, shorter with distance and a glancing look.
+            // Looking away: only a brief flash, and only close by.
+            const len = facing > .25 ? 1.1+3.1*Math.pow(power,.7)*(.55+.45*facing) : dist < 7 ? .35+.7*power : 0;
+            if (len > 0 && this.time+len > p.flashUntil) { p.flashUntil = this.time+len; p.flashLen = len; }
           }
           if (g.kind === 2) p.iceUntil = this.time+2.4;
         }
@@ -1867,7 +1871,7 @@ export class Match {
         x: f(p.x), y: f(p.y), z: f(p.z), yaw: f(p.yaw), pitch: f(p.pitch), vx:f(p.vx), vz:f(p.vz), vy: f(p.vy), ground: p.ground,
         c:p.crouch, hp:p.hp, ar:Math.round(p.armor || 0), hm:p.helmet, kit:p.kit, k:p.kills, d:p.deaths,
         w:p.weapon, a:p.ammo[p.weapon], res:p.reserve[p.weapon] ?? 0, pri:p.primary, sec:p.secondary,
-        cash:p.cash, stock:[...p.stock], bo:p.boost || 0, gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
+        cash:p.cash, stock:[...p.stock], bo:p.boost || 0, gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, fl:p.flashLen || 0, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
         rc:f(p.recoil || 0), sc:p.scoped, team:p.team, act:f(p.act || 0), wait:p.waiting, reload: p.reloadAt, s: p.spawnSeq, respawn: p.respawnAt, ack: p.input.seq || 0 })),
       n: this.grenades.map(({ id, kind, x, y, z }) => ({ id, kind, x:f(x), y:f(y), z:f(z) })), e:this.events,
       rk: this.rockets.map(({ id, x, y, z, dx, dy, dz }) => ({ id, x:f(x), y:f(y), z:f(z), dx:f(dx), dy:f(dy), dz:f(dz) })),

@@ -2161,7 +2161,11 @@ function renderMatch(dt) {
   $('crosshair').style.setProperty('--gap',`${Math.min(30,3+spread*260)}px`);
   $('shield-note').hidden = !(you.sh > state.t);
   $('hit-wash').style.opacity = Math.max(0,1-(clock-hurtAt)*2.9);
-  $('flash-wash').style.opacity = Math.max(0,Math.min(1,(you.flash-state.t)*1.6));
+  // Flashbang: solid white for the first half, then a slow fade with a blurred, washed-out view.
+  const flashLeft = Math.max(0,(you.flash || 0)-state.t), flashLen = Math.max(.3,you.fl || 1.5);
+  const flashK = flashLeft <= 0 ? 0 : Math.min(1,flashLeft/(flashLen*.55));
+  $('flash-wash').style.opacity = flashK < 1 ? Math.pow(flashK,.6) : 1;
+  canvas.style.filter = flashK > 0 ? `blur(${(flashK*9).toFixed(1)}px) brightness(${(1+flashK*.8).toFixed(2)})` : '';
   $('ice-wash').style.opacity = you.slow ? 1 : 0;
   // Standing inside a smoke cloud greys out the view.
   let inside = 0;
