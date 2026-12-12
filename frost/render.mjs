@@ -1616,7 +1616,8 @@ export class Renderer {
       const along = b.nz ? [1,0] : [0,1];
       // Corners ordered so the picture reads left-to-right for someone facing the wall.
       const s = b.nz ? b.nz : -b.nx;
-      const p = (u,v) => [b.x+along[0]*u*s,b.y+v,b.z+along[1]*u*s];
+      // Sits a few centimetres off the wall so window frames behind it never poke through.
+      const p = (u,v) => [b.x+along[0]*u*s+(b.nx || 0)*.07,b.y+v,b.z+along[1]*u*s+(b.nz || 0)*.07];
       board.quad(p(-hw,-hh),p(hw,-hh),p(hw,hh),p(-hw,hh),0xffffff);
       this.draw(board,1,texture);
     }
