@@ -171,7 +171,7 @@ dialog{width:min(440px,calc(100% - 28px));padding:17px;margin:auto}dialog::backd
 #invite-url{display:block;margin-top:4px;overflow-wrap:anywhere;user-select:all;font-size:.78rem}
 #invite-code{user-select:all}
 
-#quick-heroes{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:4px;margin:8px 0}
+#quick-heroes{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:8px 0}
 #quick-heroes button{display:grid;justify-items:center;gap:3px;border:1px solid transparent;border-radius:6px;padding:4px 0;color:#d8e3ef;background:#192634;font-size:.7rem}
 #quick-heroes .hero-picture{width:min(38px,100%)}
 #quick-heroes button:is(:hover,[aria-pressed=true]){border-color:var(--lime);color:var(--lime)}
