@@ -8,6 +8,7 @@
   <title>Frost Frag — новорічний deathmatch</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Crect width='48' height='48' rx='11' fill='%23d5fa66'/%3E%3Cpath d='M24 9v30M11 16l26 16m0-16L11 32M19 13l5 6 5-6m-10 22 5-6 5 6' fill='none' stroke='%23142124' stroke-width='3' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="ui.css">
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="config.js"></script>
 </head>
@@ -27,7 +28,7 @@
       <canvas id="scenery" aria-hidden="true"></canvas>
       <div class="hero-shade" aria-hidden="true"></div>
       <div class="hero-content">
-        <p class="eyebrow"><span class="spark"></span> НОВОРІЧНИЙ DEATHMATCH</p>
+        <p class="eyebrow"><span class="spark"></span> Новорічна перестрілка для своїх</p>
         <h1 id="title">FROST <em>FRAG</em></h1>
 
       </div>
@@ -39,19 +40,19 @@
         <div class="section-head"><h2 id="maps-title">Арени</h2><span>Усі карти: deathmatch і закладка бомби</span></div>
         <div class="cards" role="group" aria-label="Вибір арени">
           <button class="arena featured selected mega-card" data-map="mega" type="button" aria-pressed="true">
-            <div class="arena-art art-city art-mega"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">ВЕЛИКА КАРТА</span></div>
+            <div class="arena-art art-city art-mega"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">Велика карта</span></div>
             <div class="arena-copy"><strong>Новорічне місто RSOC</strong><span>Площа з ялинкою · ярмарок · депо · офіс · ковзанка</span></div>
           </button>
           <button class="arena" data-map="yarmarok" type="button" aria-pressed="false">
-            <div class="arena-art art-city art-yarmarok"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">ЗАКЛАДКА БОМБИ</span></div>
+            <div class="arena-art art-city art-yarmarok"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">Під закладку бомби</span></div>
             <div class="arena-copy"><strong>Різдвяний ярмарок</strong><span>Довга A · кетвок · мід · тунелі до B</span></div>
           </button>
           <button class="arena" data-map="square" type="button" aria-pressed="false">
-            <div class="arena-art art-square"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">БІЛЬША · A/B</span></div>
+            <div class="arena-art art-square"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">Збільшена, точки A і B</span></div>
             <div class="arena-copy"><strong>Ялинкова площа</strong><span>Сцена · ярмарок · ялинка посередині</span></div>
           </button>
           <button class="arena" data-map="rink" type="button" aria-pressed="false">
-            <div class="arena-art art-rink"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">БІЛЬША · A/B</span></div>
+            <div class="arena-art art-rink"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">Збільшена, точки A і B</span></div>
             <div class="arena-copy"><strong>Ковзанка</strong><span>Лід посередині · міст · дві набережні</span></div>
           </button>
         </div>
@@ -71,7 +72,7 @@
           </div>
           <button class="hero-picker" id="hero-picker" type="button" aria-haspopup="dialog" aria-controls="hero-dialog">
             <span id="avatar-preview" class="hero-picture" aria-hidden="true">❄</span>
-            <span class="hero-picker-name"><small>ТВІЙ ГЕРОЙ</small><strong id="picked-hero">Снігоборець</strong></span>
+            <span class="hero-picker-name"><small>Твій герой</small><strong id="picked-hero">Снігоборець</strong></span>
             <span class="hero-picker-action">Обрати героя <span aria-hidden="true">›</span></span>
           </button>
           <div id="quick-heroes" role="group" aria-label="Герої"></div>
@@ -175,21 +176,21 @@
     </div>
     <div id="pause" class="pause">
       <section class="pause-card" aria-label="Меню матчу">
-        <span class="eyebrow"><span class="spark"></span> <span id="pause-mode">DEATHMATCH</span></span>
+        <p class="pause-kicker"><span class="spark"></span><span id="pause-mode">DEATHMATCH</span><span id="pause-map" class="pause-map"></span></p>
         <h2 id="pause-title">У кімнаті</h2>
         <p id="pause-desc">Натисни «Грати», щоб захопити курсор.</p>
         <p id="match-rules" class="match-rules" hidden></p>
         <p id="match-hero" class="match-hero" hidden></p>
+        <button id="resume" class="button primary pause-resume" type="button"><span>Грати</span><span aria-hidden="true">↗</span></button>
+        <nav class="pause-menu" aria-label="Дії">
+          <button class="pause-row" id="pause-shop" type="button"><span>Закуп</span><kbd>B</kbd></button>
+          <button class="pause-row" id="match-controls" type="button"><span>Керування</span></button>
+          <button class="pause-row leave" id="leave" type="button"><span>Вийти в лобі</span></button>
+        </nav>
         <div class="pause-stats" id="pause-stats" hidden>
           <div><small>Жетони</small><strong id="pause-cash">900</strong></div>
           <div><small>Фраги</small><strong id="pause-frags">0</strong></div>
           <div><small>Смерті</small><strong id="pause-deaths">0</strong></div>
-        </div>
-        <div id="invite" class="invite" hidden>
-          <div><small>ЗАПРОШЕННЯ · ПОСИЛАННЯ З КОДОМ</small><span id="invite-url"></span></div>
-          <button id="copy" class="button outline" type="button">Скопіювати запрошення</button>
-          <div><small>КОД КІМНАТИ</small><strong id="invite-code"></strong></div>
-          <button id="copy-code" class="button outline" type="button">Скопіювати код</button>
         </div>
         <div id="team-pick" class="team-pick" hidden>
           <small>КОМАНДА <kbd>M</kbd></small>
@@ -197,9 +198,13 @@
           <button id="team-CT" class="button outline team-CT" type="button">За Варту</button>
           <p id="team-note" class="copy-status" role="status" hidden></p>
         </div>
+        <div id="invite" class="invite" hidden>
+          <div><small>ЗАПРОШЕННЯ · ПОСИЛАННЯ З КОДОМ</small><span id="invite-url"></span></div>
+          <button id="copy" class="button outline" type="button">Скопіювати запрошення</button>
+          <div><small>КОД КІМНАТИ</small><strong id="invite-code"></strong></div>
+          <button id="copy-code" class="button outline" type="button">Скопіювати код</button>
+        </div>
         <p id="copy-status" class="copy-status" role="status" hidden></p>
-        <button id="resume" class="button primary" type="button"><span>Грати</span><span aria-hidden="true">↗</span></button>
-        <div class="pause-actions"><button class="quiet" id="pause-shop" type="button">Меню закупу <kbd>B</kbd></button><button class="quiet" id="match-controls" type="button">Керування</button><button class="quiet" id="leave" type="button">Вийти в лобі</button></div>
       </section>
     </div>
   </section>
@@ -223,15 +228,23 @@
   </dialog>
 
   <dialog id="shop" class="buy-menu" aria-labelledby="shop-title">
-    <div class="dialog-head"><h2 id="shop-title">Закуп</h2><span class="buy-money">$<strong id="shop-coins">800</strong></span><button type="button" id="shop-close" class="quiet close" aria-label="Закрити закуп">×</button></div>
-    <p id="buy-deal" class="buy-deal"></p>
-    <div class="buy-layout">
-      <ol id="buy-categories" class="buy-column"></ol>
-      <section class="buy-column"><h3 id="buy-title">Обери категорію</h3><ol id="buy-list"></ol></section>
-      <aside id="buy-detail" class="buy-detail"></aside>
+    <header class="buy-head">
+      <h2 id="shop-title">Закуп</h2>
+      <p id="buy-deal" class="buy-deal"></p>
+      <div class="buy-wallet"><small>Жетони</small><strong>$<span id="shop-coins">800</span></strong></div>
+      <button type="button" id="shop-close" class="buy-close" aria-label="Закрити закуп"><span aria-hidden="true">×</span></button>
+    </header>
+    <div class="buy-body">
+      <nav class="buy-nav" aria-label="Категорії"><ol id="buy-categories"></ol></nav>
+      <section class="buy-items" aria-labelledby="buy-title"><div class="buy-items-head"><h3 id="buy-title"></h3><p id="buy-legend" class="buy-legend"><i></i>Шкода <i></i>Темп <i></i>Точність</p></div><ol id="buy-list"></ol></section>
+      <aside id="buy-detail" class="buy-detail" aria-live="polite"></aside>
     </div>
+    <footer class="buy-foot">
+      <div id="buy-loadout" class="buy-loadout" aria-label="Твоє спорядження"></div>
+      <button type="button" id="buy-again" class="buy-again">Як минулого разу <kbd>R</kbd></button>
+    </footer>
     <p id="shop-status" class="form-status" role="status" hidden></p>
-    <p class="buy-hint"><kbd>1–8</kbd> категорія → <kbd>1–9</kbd> купити · <kbd>0</kbd> назад · <kbd>Esc</kbd> або <kbd>B</kbd> — у бій</p>
+    <p class="buy-hint"><span id="buy-hint-keys"></span><span><kbd>0</kbd> назад</span><span><kbd>B</kbd> або <kbd>Esc</kbd> у бій</span></p>
   </dialog>
 
   <dialog id="help">

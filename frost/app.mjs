@@ -1196,7 +1196,7 @@ function denySound() {
 }
 
 // ---- Buy menu modelled on CS 1.6: a digit opens a category, a second digit buys, 0 goes back. ----
-let buyCategory = -1;
+let buyCategory = -1, viewCategory = 3;
 function shopMessage(text = '',success = false) {
   $('shop-status').classList.toggle('success',success);
   status('shop-status',text);
@@ -1240,49 +1240,91 @@ function bar(label, value) {
   row.querySelector('b').style.width = `${Math.round(Math.max(.04,Math.min(1,value))*100)}%`;
   return row;
 }
-function showDetail(info) {
+const statsOf = w => [['Шкода',w.damage*(w.pellets || 1)/120],['Темп',(1/w.delay)/14],['Точність',1-Math.min(1,(w.spread+w.moveSpread*.4)*8)],['Броня',w.pen],['Рух',(w.speed-200)/60]];
+let detailEntry = null;
+function showDetail(entry) {
   const box = $('buy-detail');
-  if (!info) { box.replaceChildren(); return; }
+  detailEntry = entry ?? null;
+  if (entry === undefined || entry === null) { box.replaceChildren(); return; }
+  const info = itemInfo(entry);
+  const reason = blocked(info), cost = priceOf(info), { you, state } = session;
   const title = document.createElement('h4');
   title.textContent = info.name;
-  const price = document.createElement('p');
-  price.className = 'buy-price';
-  price.textContent = priceText(info);
   const about = document.createElement('p');
+  about.className = 'buy-about';
   about.textContent = info.detail || '';
-  const parts = [title,price,about];
+  const parts = [title,about];
+  if (info.team && state.mode === 'bomb') {
+    const team = document.createElement('p');
+    team.className = `buy-team team-${info.team}`;
+    team.textContent = `Зброя ${info.team === 'T' ? 'Грінчів' : 'Варти'}`;
+    parts.push(team);
+  }
   if (info.weapon) {
     const w = info.weapon;
-    parts.push(bar('Шкода',w.damage*(w.pellets || 1)/120),bar('Темп',(1/w.delay)/14),bar('Точність',1-Math.min(1,(w.spread+w.moveSpread*.4)*8)),
-      bar('Броня',w.pen),bar('Швидкість',(w.speed-200)/60));
+    parts.push(...statsOf(w).map(([label,value]) => bar(label,value)));
     const mag = document.createElement('p');
     mag.className = 'buy-mag';
-    mag.textContent = w.melee ? 'Ніж' : `Магазин ${w.capacity} · запас ${w.reserve}${w.scope ? ' · приціл (ПКМ)' : ''}`;
+    mag.textContent = w.melee ? 'Ніж' : `Магазин ${w.capacity} · запас ${w.reserve}${w.scope ? ' · приціл на ПКМ' : ''}`;
     parts.push(mag);
   }
+  const buy = document.createElement('button');
+  buy.type = 'button';
+  buy.className = 'button primary buy-now';
+  buy.disabled = Boolean(reason) || !state.buy || you.cash < cost;
+  buy.innerHTML = '<span></span><span></span>';
+  buy.firstChild.textContent = reason || (!state.buy ? 'Закуп закрито' : you.cash < cost ? 'Не вистачає жетонів' : 'Купити');
+  buy.lastChild.textContent = reason ? '' : priceText(info);
+  buy.addEventListener('click',() => buyEntry(entry));
+  parts.push(buy);
   box.replaceChildren(...parts);
+}
+// Everything you carry, so you can see at a glance what is still missing.
+function renderLoadout() {
+  const { you } = session;
+  const slot = (label, value, on) => {
+    const el = document.createElement('div');
+    el.className = `loadout-slot${on ? ' on' : ''}`;
+    el.innerHTML = '<small></small><strong></strong>';
+    el.firstChild.textContent = label;
+    el.lastChild.textContent = value;
+    return el;
+  };
+  const grenades = GRENADES.map((g,i) => you.stock[i] ? `${g.name}${you.stock[i] > 1 ? ' ×'+you.stock[i] : ''}` : '').filter(Boolean);
+  $('buy-loadout').replaceChildren(
+    slot('Основна',you.pri >= 0 ? WEAPONS[you.pri].name : 'немає',you.pri >= 0),
+    slot('Пістолет',you.sec >= 0 ? WEAPONS[you.sec].name : 'немає',you.sec >= 0),
+    slot('Броня',you.ar > 0 ? `${you.ar}${you.hm ? ' + шолом' : ''}` : 'немає',you.ar > 0),
+    slot('Гранати',grenades.length ? grenades.join(', ') : 'немає',grenades.length > 0),
+  );
+  const again = lastBuys().filter(entry => { const info = itemInfo(entry); return !blocked(info); });
+  $('buy-again').disabled = !again.length || !session.state.buy;
+  $('buy-again').title = again.length ? again.map(entry => itemInfo(entry).name).join(', ') : lastBuys().length ? 'Усе з минулого закупу вже є' : 'Ще нічого не купувалось';
 }
 function renderBuy() {
   if (!shop.open || !session?.you) return;
   const { you, state } = session;
   display('shop-coins',tokenFormat.format(you.cash));
   const deal = state.deal && WEAPONS[state.deal.w];
-  display('buy-deal',deal ? `BLACK FRIDAY · ${deal.name} −${state.deal.pct}% з кодом BLACK · 3 гранати — четверта в подарунок` : '');
+  display('buy-deal',deal ? `Black Friday: ${deal.name} −${state.deal.pct}%, а четверта граната в подарунок` : '');
   const cats = BUY_MENU.map((cat,i) => {
     const li = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `buy-entry${i === buyCategory ? ' active' : ''}`;
-    button.innerHTML = '<kbd></kbd><span></span>';
+    button.className = `buy-cat${i === viewCategory ? ' active' : ''}${cat.ammo ? ' ammo' : ''}`;
+    button.innerHTML = '<kbd></kbd><span></span><em></em>';
     button.querySelector('kbd').textContent = i+1;
-    button.querySelector('span').textContent = cat.ammo ? `${cat.title} · $${cat.price}` : cat.title;
+    button.querySelector('span').textContent = cat.title;
+    button.querySelector('em').textContent = cat.ammo ? `$${cat.price}` : cat.items.length;
     button.addEventListener('click',() => chooseCategory(i));
+    button.addEventListener('mouseenter',() => { if (!cat.ammo && viewCategory !== i) { viewCategory = i; renderBuy(); } });
     li.append(button);
     return li;
   });
   $('buy-categories').replaceChildren(...cats);
-  const cat = BUY_MENU[buyCategory];
-  display('buy-title',cat ? cat.title : 'Обери категорію');
+  const cat = BUY_MENU[viewCategory];
+  display('buy-title',cat ? cat.title : '');
+  $('buy-legend').hidden = !cat?.items?.some(entry => typeof entry === 'number');
   const items = cat?.items ? cat.items.map((entry,i) => {
     const info = itemInfo(entry);
     const reason = blocked(info);
@@ -1290,23 +1332,56 @@ function renderBuy() {
     const li = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = 'buy-entry';
-    button.disabled = Boolean(reason) || !state.buy || you.cash < cost;
-    if (info.team) button.classList.add(`team-${info.team}`);
-    button.innerHTML = '<kbd></kbd><span></span><em></em>';
-    button.querySelector('kbd').textContent = i+1;
-    button.querySelector('span').textContent = info.name;
-    button.querySelector('em').textContent = reason || priceText(info);
+    button.className = `buy-card${entry === detailEntry ? ' focus' : ''}`;
+    const poor = !reason && you.cash < cost;
+    button.setAttribute('aria-disabled',String(Boolean(reason) || !state.buy || poor));
+    if (reason) button.classList.add('blocked');
+    if (poor) button.classList.add('poor');
+    if (info.team && state.mode === 'bomb') button.classList.add(`team-${info.team}`);
     if (!reason && cost < info.price && info.equip !== 'vesthelm') button.classList.add('deal');
+    button.innerHTML = '<kbd></kbd><strong></strong><em></em><span class="card-bars"></span><small></small>';
+    button.querySelector('kbd').textContent = buyCategory === viewCategory ? i+1 : '';
+    button.querySelector('strong').textContent = info.name;
+    button.querySelector('em').textContent = reason || priceText(info);
+    if (info.weapon) {
+      for (const [label,value] of statsOf(info.weapon).slice(0,3)) {
+        const b = document.createElement('i');
+        b.title = label;
+        b.style.setProperty('--v',Math.max(.06,Math.min(1,value)).toFixed(2));
+        button.querySelector('.card-bars').append(b);
+      }
+    } else button.querySelector('small').textContent = info.detail || '';
     button.addEventListener('click',() => buyEntry(entry));
-    button.addEventListener('mouseenter',() => showDetail(info));
-    button.addEventListener('focus',() => showDetail(info));
+    button.addEventListener('mouseenter',() => showDetail(entry));
+    button.addEventListener('focus',() => showDetail(entry));
     li.append(button);
     return li;
   }) : [];
   $('buy-list').replaceChildren(...items);
-  if (!cat?.items) showDetail(null);
+  if (cat?.items && !cat.items.includes(detailEntry)) showDetail(cat.items.find(entry => !blocked(itemInfo(entry))) ?? cat.items[0]);
+  else if (cat?.items) showDetail(detailEntry);
+  renderLoadout();
+  $('buy-hint-keys').textContent = buyCategory >= 0 ? `${buyCategory+1} · ${BUY_MENU[buyCategory].title}: цифра купує` : 'Цифра — категорія, ще одна — купити';
 }
+// "Buy what I bought last time": the most recent distinct purchases, kept between matches.
+function lastBuys() {
+  try { return JSON.parse(localStorage.getItem('frost-last-buys') || '[]'); } catch { return []; }
+}
+function rememberBuy(entry) {
+  const slot = e => typeof e === 'number' ? (WEAPONS[e].cls === 'pistol' ? 'sec' : 'pri') : e;
+  const list = lastBuys().filter(e => slot(e) !== slot(entry));
+  list.unshift(entry);
+  try { localStorage.setItem('frost-last-buys',JSON.stringify(list.slice(0,6))); } catch { /* Private mode. */ }
+}
+async function buyAgain() {
+  const list = lastBuys().reverse();
+  for (const entry of list) {
+    if (!shop.open || !session?.you) return;
+    if (blocked(itemInfo(entry)) || session.you.cash < priceOf(itemInfo(entry))) continue;
+    await buyItem(typeof entry === 'number' ? 'weapon' : 'equip',entry,true);
+  }
+}
+$('buy-again').addEventListener('click',() => buyAgain());
 function buyEntry(entry) {
   if (typeof entry === 'number') return buyItem('weapon',entry);
   return buyItem('equip',entry);
@@ -1315,13 +1390,13 @@ function chooseCategory(i) {
   const cat = BUY_MENU[i];
   if (!cat) return;
   if (cat.ammo) { buyItem('ammo',cat.ammo); return; }
-  buyCategory = i;
+  buyCategory = viewCategory = i;
+  session.lastCategory = i;
   renderBuy();
-  showDetail(cat.items ? itemInfo(cat.items[0]) : null);
 }
 function updateShop() {
   if (!shop.open || !session?.you) return;
-  const key = [session.you.cash,session.you.pri,session.you.sec,...session.you.stock,session.you.ar,session.you.hm,session.you.kit,session.state.buy,session.state.deal?.w,buyCategory].join('/');
+  const key = [session.you.cash,session.you.pri,session.you.sec,...session.you.stock,session.you.ar,session.you.hm,session.you.kit,session.state.buy,session.state.deal?.w,buyCategory,viewCategory].join('/');
   if (session.shopKey === key) return;
   session.shopKey = key;
   renderBuy();
@@ -1336,11 +1411,13 @@ function moveShopCursor(dx,dy) {
   shopCursor.el.style.transform = `translate(${shopCursor.x}px,${shopCursor.y}px) rotate(-25deg) translate(-7px,0)`;
   const target = document.elementFromPoint(shopCursor.x,shopCursor.y)?.closest('button,li,[role=button]');
   const inside = target && shop.contains(target) ? target : null;
-  if (inside !== shopCursor.hover) { shopCursor.hover?.classList.remove('vhover'); inside?.classList.add('vhover'); shopCursor.hover = inside; }
+  if (inside !== shopCursor.hover) { shopCursor.hover?.classList.remove('vhover'); inside?.classList.add('vhover'); shopCursor.hover = inside; inside?.dispatchEvent(new Event('mouseenter')); }
 }
 function showShop(message = '') {
   if (!session?.you || session.state.closed || shop.open) return;
   buyCategory = -1;
+  viewCategory = session.lastCategory ?? (session.you.cash >= 2700 ? 3 : 0);
+  detailEntry = null;
   keys.clear();
   pointerDown = fireTap = jumpTap = reloadTap = dragAim = false;
   $('score').hidden = true;
@@ -1361,7 +1438,7 @@ function showShop(message = '') {
   shopMessage(message || (session.you.hp <= 0 ? 'Закуп знову доступний після відродження.' : session.state.buy === false ? 'Час закупу минув. Закуп працює на початку раунду.' : ''));
   updateShop();
 }
-async function buyItem(category,index) {
+async function buyItem(category,index,quiet = false) {
   const current = session;
   if (!current || current.buying) return;
   current.buying = true;
@@ -1380,9 +1457,10 @@ async function buyItem(category,index) {
       if (current.simulation) receive(current.simulation.snapshot());
       const name = category === 'weapon' ? WEAPONS[index].name : category === 'ammo' ? 'набої' : EQUIPMENT[index].name;
       shopMessage(`Придбано: ${name}`,true);
+      if (category !== 'ammo') rememberBuy(index);
       if (!playNamed([category === 'weapon' ? 'gunpickup2.wav' : category === 'ammo' ? 'ammopickup2.wav' : index === 'vest' || index === 'vesthelm' ? 'kevlar.wav' : 'gunpickup2.wav'],.14)) sfx('coin',.5);
       buyCategory = -1;
-    } else { shopMessage(result.error || 'Не придбано.'); denySound(); }
+    } else if (!quiet) { shopMessage(result.error || 'Не придбано.'); denySound(); }
   } catch {
     if (session === current) shopMessage('Не вдалося перевірити покупку. Зачекай на оновлення.');
   } finally {
@@ -1437,6 +1515,7 @@ function shopKey(event) {
   if (event.code === 'Escape') { event.preventDefault(); shop.close(); return; }
   if (event.repeat) return;
   if (event.code === 'KeyB') { event.preventDefault(); shop.close(); return; }
+  if (event.code === 'KeyR') { event.preventDefault(); buyAgain(); return; }
   if (event.code === 'Digit0' || event.code === 'Backspace') { event.preventDefault(); if (buyCategory >= 0) { buyCategory = -1; renderBuy(); } else shop.close(); return; }
   const digit = /^Digit([1-9])$/.exec(event.code);
   if (!digit) return;
@@ -1504,7 +1583,8 @@ function receive(state) {
   $('resume').disabled = state.closed;
   $('pause-shop').disabled = state.closed;
   syncTeamPick(state,you);
-  $('pause-mode').textContent = state.mode === 'bomb' ? 'ЗАКЛАДКА БОМБИ' : 'DEATHMATCH';
+  $('pause-mode').textContent = state.mode === 'bomb' ? 'Закладка бомби' : 'Deathmatch';
+  $('pause-map').textContent = $('match-map').textContent;
   if (state.closed && !current.finished) {
     current.finished = true;
     reportMatch(current);
@@ -1513,7 +1593,7 @@ function receive(state) {
     $('resume').hidden = true;
     showPause();
   }
-  if (recovering && !pause.hidden) showPause();
+  if (recovering && !pause.hidden && document.pointerLockElement !== canvas) showPause();
   for (const e of state.e) {
     if (e.id <= current.lastEvent) continue;
     current.lastEvent = e.id;
@@ -2235,6 +2315,7 @@ function prepareArt() {
     square:{ x:10.5,y:8,z:24,yaw:-.42,pitch:-.13,fov:1.05 },
     rink:{ x:18,y:9.4,z:19.5,yaw:-.78,pitch:-.3,fov:1.05 },
     yarmarok:{ x:5,y:13,z:30,yaw:-.25,pitch:-.42,fov:1.1 },
+    mega:{ x:-30,y:22,z:55,yaw:.45,pitch:-.45,fov:1.1 },
   };
   const order = Object.keys(cameras).sort((a,b) => (b === map) - (a === map));
   let art, preview;

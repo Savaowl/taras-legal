@@ -13,7 +13,7 @@ const IDENTITY = [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1];
 // Surface flags ride in the u texture coordinate of untextured geometry.
 const GLOSS = 2, GLOW = 4;
 // Procedural surface patterns drawn by the world shader (material id rides in the v coordinate).
-const BRICK = 1, PLANK = 2, PLASTER = 3, SHINGLE = 4, STONE = 5;
+const BRICK = 1, PLANK = 2, PLASTER = 3, SHINGLE = 4, STONE = 5, PANEL = 6, PAPER = 7, SNOWY = 8, ICE = 9, BARK = 10, NEEDLES = 11;
 const MOON = (() => { const v = [-.36,.62,-.7]; const l = Math.hypot(...v); return v.map(c => c/l); })();
 
 function rng(seed) {
@@ -33,7 +33,7 @@ class Mesh {
 
   tri(a, b, c, color, uv) {
     const col = typeof color === 'number' ? rgb(color) : color;
-    const f = this.flag, m = this.surface*2, v = this.vertices;
+    const f = this.flag, m = (color === SNOW ? SNOWY : this.surface)*2, v = this.vertices;
     const r = col[0], g = col[1], bl = col[2];
     if (uv) {
       v.push(a[0],a[1],a[2],r,g,bl,uv[0][0]+f,uv[0][1]+m, b[0],b[1],b[2],r,g,bl,uv[1][0]+f,uv[1][1]+m, c[0],c[1],c[2],r,g,bl,uv[2][0]+f,uv[2][1]+m);
@@ -159,7 +159,7 @@ function snowman(mesh, { x, z }, n) {
 function tree(mesh) {
   mesh.taper(0,0,0,2.5,2.45,0.32,0x587280,12);
   mesh.taper(0,0.32,0,2.46,2.35,0.1,SNOW,12);
-  mesh.box(0,0.3,0,0.65,2.0,0.65,0x755441);
+  mesh.paint(BARK,() => mesh.box(0,0.3,0,0.65,2.0,0.65,0x755441));
   for (let j = 0; j < 6; j++) {
     const baseY = 0.89 + j * 1.14;
     const r = 3.6 - j * 0.5;
@@ -443,7 +443,7 @@ function sculpture(mesh, b, n) {
 }
 
 function pine(mesh, b) {
-  mesh.box(b.x,0,b.z,.35,.9,.35,0x5b3f30);
+  mesh.paint(BARK,() => mesh.box(b.x,0,b.z,.35,.9,.35,0x5b3f30));
   for (let j=0;j<4;j++) {
     mesh.taper(b.x,.6+j*.78,b.z,1.4-j*.28,0,1.5-j*.18,[0x23604c,0x2a6d55,0x317a5e][j%3],7);
     mesh.taper(b.x,1.15+j*.78,b.z,(1.4-j*.28)*.55,0,.9-j*.1,SNOW,7);
@@ -466,7 +466,7 @@ function lampPost(mesh, x, z) {
   mesh.with(GLOW,() => mesh.box(x,4.57,z,.48,.47,.48,0xffcf8f));
   mesh.taper(x,5.04,z,.40,.16,.23,0x667d8e,4);
   mesh.taper(x,5.25,z,.2,.0,.08,SNOW,4);
-  mesh.box(x,0,z,.66,.38,.66,0x628493);
+  mesh.paint(STONE,() => mesh.box(x,0,z,.66,.38,.66,0x7a8f9a));
   mesh.lamps.push([x,4.4,z,1,.74,.45,10.5]);
   mesh.bulbs.push([x,4.8,z,0xffc27a,1.6]);
 }
@@ -497,6 +497,7 @@ function building(mesh, x, z, w, d, h, rnd) {
 }
 
 function drift(mesh, x, z, r, h, rnd) {
+  const surface = mesh.surface; mesh.surface = SNOWY;
   const sides = 7;
   const ring = Array.from({ length:sides }, (_,i) => {
     const a = i*TAU/sides + rnd();
@@ -509,6 +510,7 @@ function drift(mesh, x, z, r, h, rnd) {
     mesh.quad(ring[i],ring[j],mid[j],mid[i],tint(SNOW,.97));
     mesh.tri(mid[i],mid[j],[x,h,z],SNOW);
   }
+  mesh.surface = surface;
 }
 
 const GARLANDS = [[-14,-13,14,-13,4.84,1.12,34],[-14,11,14,11,4.84,1.38,32],[-14,-13,-14,11,4.84,.78,27],[14,-13,14,11,4.84,.87,27]];
@@ -524,10 +526,10 @@ function mapMesh(id) {
     for (let x=-bounds;x<=bounds;x+=1.24) {
       const onPath = rails ? Math.abs(x) < 2.8 : id === 'rink' ? Math.abs(Math.abs(z)-9.4*k) < 1.6*k || Math.abs(Math.abs(x)-13.5*k) < 1.4*k :
         Math.abs(z) < 2.4*k || Math.abs(x) < 2.4*k || Math.hypot(x,z) < 7*k;
-      const colors = onPath ? [0x6f889a,0x7990a1,0x8198a8,0x728b9c] : [0xa9bdcb,0xb3c6d3,0xadc2d1,0xbacbd7];
+      const colors = onPath ? [0x6f889a,0x7990a1,0x8198a8,0x728b9c] : [0xb1c4d1,0xb5c8d4,0xb3c6d2,0xb8cad6];
       const tx = x+(Math.floor((z+bounds)/1.24)%2)*.59, top = -.04+rnd()*.024+.053;
       const tile = colors[Math.floor(rnd()*colors.length)];
-      if (onPath) mesh.paint(STONE,() => mesh.blot(tx,top,z,1.218,1.217,tile)); else mesh.blot(tx,top,z,1.218,1.217,tile);
+      mesh.paint(onPath ? STONE : SNOWY,() => mesh.blot(tx,top,z,1.218,1.217,tile));
     }
   }
   if (rails) {
@@ -539,7 +541,7 @@ function mapMesh(id) {
   }
   // Ice: glossy sheets with a few skate scratches.
   for (const [ix,iz,w,d] of map.ice || []) {
-    mesh.with(GLOSS,() => mesh.blot(ix,.05,iz,w,d,0x9fcbe0));
+    mesh.with(GLOSS,() => mesh.paint(ICE,() => mesh.blot(ix,.05,iz,w,d,0x9fcbe0)));
     for (let k=0;k<Math.round(w*d/9);k++) {
       const sx = ix+(rnd()-.5)*w*.85, sz = iz+(rnd()-.5)*d*.85, a = rnd()*TAU, len = .6+rnd()*1.8;
       mesh.line([sx,.056,sz],[Math.max(ix-w/2,Math.min(ix+w/2,sx+Math.cos(a)*len)),.056,Math.max(iz-d/2,Math.min(iz+d/2,sz+Math.sin(a)*len))],.008,0xd4ecf6);
@@ -569,7 +571,7 @@ function mapMesh(id) {
       const sx = rnd() < .5 ? -1 : 1, sz = rnd() < .5 ? -1 : 1;
       drift(mesh,b.x+sx*b.w/2,b.z+sz*b.d/2,.5+rnd()*.5,.18+rnd()*.14,rnd);
     }
-    if (b.kind === 'deck' || b.kind === 'step') {
+    if (b.kind === 'deck' || b.kind === 'step') mesh.paint(b.material === 'wood' ? PLANK : PANEL,() => {
       const wood=b.material==='wood', neon=b.material==='neon';
       const structure=wood?0x92533a:neon?0x473b75:0x38566a;
       const stripe=wood?0xefb769:neon?0x88efff:0xffbb47;
@@ -597,7 +599,7 @@ function mapMesh(id) {
           }
         }
       }
-    }
+    });
     if (b.kind==='speaker') {
       mesh.box(b.x,1.35,b.z,b.w,b.h-1.35,b.d,0x342c3d);
       for (const y of [1.61,2.28]) {
@@ -605,15 +607,15 @@ function mapMesh(id) {
         mesh.box(b.x,y+.14,b.z+.54,.34,.28,.02,0xcd996c);
       }
     }
-    if (b.kind === 'tree') tree(mesh);
+    if (b.kind === 'tree') mesh.paint(NEEDLES,() => tree(mesh));
     if (b.kind === 'stall') mesh.paint(PLANK,() => stall(mesh,b,i));
-    if (b.kind === 'train') train(mesh,b,i,id === 'portal');
+    if (b.kind === 'train') mesh.paint(PANEL,() => train(mesh,b,i,id === 'portal'));
     if (b.kind === 'portal') portal(mesh,b);
-    if (b.kind === 'snowman') snowman(mesh,b,i);
-    if (b.kind === 'board') rinkBoard(mesh,b);
-    if (b.kind === 'sculpture') sculpture(mesh,b,i);
-    if (b.kind === 'pine') pine(mesh,b);
-    if (b.kind === 'bench') bench(mesh,b);
+    if (b.kind === 'snowman') mesh.paint(SNOWY,() => snowman(mesh,b,i));
+    if (b.kind === 'board') mesh.paint(PLANK,() => rinkBoard(mesh,b));
+    if (b.kind === 'sculpture') mesh.paint(ICE,() => sculpture(mesh,b,i));
+    if (b.kind === 'pine') mesh.paint(NEEDLES,() => pine(mesh,b));
+    if (b.kind === 'bench') mesh.paint(PLANK,() => bench(mesh,b));
     if (b.kind === 'lamp') lampPost(mesh,b.x,b.z);
     if (b.kind === 'wall') rowHouses(mesh,b,rnd,map.size-1);
     if (b.kind === 'house') {
@@ -621,13 +623,13 @@ function mapMesh(id) {
       lights(mesh,b.x-b.w/2,b.z+b.d/2+.05,b.x+b.w/2,b.z+b.d/2+.05,b.h-.4,Math.round(b.w*1.6),.25);
       lights(mesh,b.x-b.w/2,b.z-b.d/2-.05,b.x+b.w/2,b.z-b.d/2-.05,b.h-.4,Math.round(b.w*1.6),.25);
     }
-    if (b.kind === 'gifts') {
+    if (b.kind === 'gifts') mesh.paint(PAPER,() => {
       const { x, z, w, d, h } = b;
       gift(mesh,x,0,z,w,h*.58,d,i%2?0x358682:0xa84959,i%2?0xffc97e:0xf0a692);
       gift(mesh,x-w*.14,h*.62,z,w*.56,h*.31,d*.62,i%2?0xb85966:0x506a9b,0xffcd76);
-    }
+    });
     if (b.kind === 'arch') {
-      mesh.box(b.x,0,b.z,b.w,b.h,b.d,0x465e59);
+      mesh.paint(STONE,() => mesh.box(b.x,0,b.z,b.w,b.h,b.d,0x6f7f7a));
       mesh.box(b.x,b.h,b.z,b.w+.2,.14,b.d+.1,SNOW);
       lights(mesh,b.x-b.w/2,b.z+.83,b.x+b.w/2,b.z+.83,b.h-.1,12,.26);
     }
@@ -752,6 +754,35 @@ float surfacePattern(float kind, vec3 P, vec3 N, float depth) {
     float row = floor(b.y); b.x += mod(row, 2.0) * 0.5;
     vec2 f = fract(b);
     k = (0.8 + 0.3 * hash(floor(b))) * mix(0.62, 1.0, smoothstep(0.0, 0.32, f.y)) * mix(0.78, 1.0, smoothstep(0.0, 0.07, min(f.x, 1.0 - f.x)));
+  } else if (kind > 10.5) {
+    // Pine needles: fine streaky noise.
+    k = 0.74 + 0.22 * noise2(vec2(wall.x * 11.0, P.y * 26.0)) + 0.12 * noise2(uv * 4.0);
+  } else if (kind > 9.5) {
+    // Bark: long vertical streaks.
+    k = 0.7 + 0.34 * noise2(vec2(wall.x * 16.0, P.y * 1.6));
+  } else if (kind > 8.5) {
+    // Ice: frosted patches with pale cracks along noise contours.
+    float n = noise2(uv * 0.55) + 0.5 * noise2(uv * 1.7);
+    float crack = 1.0 - smoothstep(0.0, 0.02, abs(fract(n * 3.2) - 0.5));
+    k = 0.92 + 0.08 * noise2(uv * 3.0) + 0.16 * crack;
+  } else if (kind > 7.5) {
+    // Snow: soft drifts and wind ripples.
+    float n = noise2(uv * 0.45);
+    k = 0.9 + 0.08 * n + 0.05 * noise2(uv * 2.8) + 0.035 * sin(uv.x * 5.0 + uv.y * 1.7 + n * 7.0);
+  } else if (kind > 6.5) {
+    // Gift wrap: diagonal stripes and a few dots.
+    float stripe = smoothstep(-0.25, 0.25, sin((uv.x + uv.y) * 15.0));
+    vec2 d = fract(uv * 5.0) - 0.5;
+    k = 0.86 + 0.18 * stripe + 0.12 * (1.0 - smoothstep(0.12, 0.17, length(d)));
+  } else if (kind > 5.5) {
+    // Painted metal: panels with seams and rows of rivets.
+    vec2 b = vec2(wall.x / 0.95, P.y / 0.7);
+    if (A.y > 0.75) b = uv / vec2(0.95, 0.95);
+    vec2 f = fract(b);
+    float seam = smoothstep(0.0, 0.035, f.x) * smoothstep(0.0, 0.035, 1.0 - f.x) * smoothstep(0.0, 0.05, f.y) * smoothstep(0.0, 0.05, 1.0 - f.y);
+    vec2 r = vec2(min(f.x, 1.0 - f.x) * 0.95, fract(b.y * 5.0) - 0.5);
+    float rivet = 1.0 - smoothstep(0.018, 0.03, length(vec2(r.x - 0.06, r.y * 0.14)));
+    k = (0.9 + 0.1 * hash(floor(b))) * mix(0.62, 1.0, seam) * (1.0 + 0.25 * rivet);
   } else {
     vec2 b = uv * vec2(2.3, 3.2);
     float row = floor(b.y); b.x += hash(vec2(row, 7.0));
