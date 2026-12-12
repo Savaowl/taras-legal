@@ -134,6 +134,41 @@ export const MAPS = {
   },
 };
 
+// Scales a hand-built arena up for bigger parties: positions spread by k, props grow a little,
+// rink boards keep their thickness, small decorations keep their size, signs stay on their stalls.
+const KEEP_SIZE = new Set(['snowman','lamp','pine','bench','sculpture','speaker','tree']);
+function enlarge(map, k) {
+  const near = ([x,,z]) => map.solids.reduce((best,b) => {
+    const d = Math.max(Math.abs(x-b.x)-b.w/2,0)+Math.max(Math.abs(z-b.z)-b.d/2,0);
+    return d < best.d ? { d, b } : best;
+  },{ d:Infinity, b:null }).b;
+  const anchors = map.signs.map(sign => { const b = near(sign); return b ? [b,(sign[0]-b.x)/(b.w/2),(sign[2]-b.z)/(b.d/2)] : null; });
+  for (const b of map.solids) {
+    b.x*=k; b.z*=k;
+    if (KEEP_SIZE.has(b.kind)) continue;
+    const grow = b.kind === 'gifts' ? 1.25 : b.kind === 'board' ? k : Math.min(k,1.2);
+    if (b.kind === 'board') { if (b.w > b.d) b.w*=k; else b.d*=k; }
+    else { b.w*=grow; b.d*=grow; }
+  }
+  map.signs = map.signs.map((sign,i) => {
+    const anchor = anchors[i];
+    if (!anchor) return [sign[0]*k,sign[1],sign[2]*k,sign[3]];
+    const [b,fx,fz] = anchor;
+    return [b.x+fx*b.w/2,sign[1],b.z+fz*b.d/2,sign[3]];
+  });
+  map.size*=k;
+  map.spawns = map.spawns.map(([x,z,yaw]) => [x*k,z*k,yaw]);
+  map.ice = (map.ice || []).map(([x,z,w,d]) => [x*k,z*k,w*k,d*k]);
+  map.pickups = map.pickups.map(([x,z,kind]) => [x*k,z*k,kind]);
+  map.lampPosts = (map.lampPosts || LAMP_POSTS).map(([x,z]) => [x*k,z*k]);
+  map.garlands = (map.garlands || []).map(([x1,z1,x2,z2,h,sag]) => [x1*k,z1*k,x2*k,z2*k,h,sag]);
+  map.scale = k;
+}
+const SQ = 1.45, RK = 1.45;
+enlarge(MAPS.square,SQ);
+enlarge(MAPS.rink,RK);
+delete MAPS.depot; delete MAPS.portal; delete MAPS.city;
+
 // Both ends of a raised route have walkable steps. Decks leave a passage below.
 function raisedRoute(map,x,z,length,width,height,alongX,material,openBelow) {
   const segment = (offset,span,h,kind,base=0) => {
@@ -146,17 +181,80 @@ function raisedRoute(map,x,z,length,width,height,alongX,material,openBelow) {
     for (let i=1;i<count;i++) segment(side*(length/2+(i-.5)*tread),tread,height*(1-i/count),'step');
   }
 }
-raisedRoute(MAPS.square,-7,-13,5.6,5.2,1.35,true,'wood',false);
-MAPS.square.solids.push(box(-8.9,-15,1,1,3.2,'speaker'),box(-5.1,-15,1,1,3.2,'speaker'));
-MAPS.square.signs.push([-7,3.6,-15,'КОЛЯДА LIVE']);
-raisedRoute(MAPS.depot,0,2,18,2.8,3.65,true,'steel',true);
-MAPS.depot.signs.push([0,3.43,3.46,'ПЕРЕХІД · 02']);
-raisedRoute(MAPS.portal,-21,-3,7,3.5,2.7,false,'neon',true);
-MAPS.portal.signs.push([-21,2.38,.58,'ГАЛЕРЕЯ 404']);
-raisedRoute(MAPS.rink,0,-11,9,3,2.4,true,'wood',true);
-MAPS.rink.signs.push([0,2.22,-9.44,'КОВЗАНКА']);
-raisedRoute(MAPS.city,28,-34.6,8,2.6,2.5,true,'steel',true);
-raisedRoute(MAPS.city,-30,22,7,3,1.6,false,'wood',false);
+raisedRoute(MAPS.square,-7*SQ,-13*SQ,5.6,5.2,1.35,true,'wood',false);
+MAPS.square.solids.push(box(-7*SQ-1.9,-13*SQ-2,1,1,3.2,'speaker'),box(-7*SQ+1.9,-13*SQ-2,1,1,3.2,'speaker'));
+MAPS.square.signs.push([-7*SQ,3.6,-13*SQ-2,'КОЛЯДА LIVE']);
+raisedRoute(MAPS.rink,0,-11*RK,9,3,2.4,true,'wood',true);
+MAPS.rink.signs.push([0,2.22,-11*RK+1.56,'КОВЗАНКА']);
+// Team play on the enlarged arenas: extra cover, two bomb sites, team spawns and bot routes.
+function addCover(map, list) {
+  for (const [x,z,kind,w,d,h] of list) {
+    const size = kind === 'snowman' ? [.9,.9,1.85] : kind === 'stall' ? [w || 5,d || 3.8,3] : kind === 'pine' ? [1.2,1.2,4] : [w || 2.6,d || 2.2,h || 1.7];
+    const b = box(x,z,size[0],size[1],size[2],kind);
+    if (map.solids.some(o => Math.abs(o.x-x) < (o.w+b.w)/2+1.1 && Math.abs(o.z-z) < (o.d+b.d)/2+1.1)) continue;
+    map.solids.push(b);
+  }
+}
+function teamZone(map, [x0,z0,x1,z1], yaw) {
+  const out = [];
+  for (let z=z0;z<=z1;z+=2) for (let x=x0;x<=x1;x+=2) {
+    if (map.solids.some(b => overlaps(x,z,b,.9)) || (map.lampPosts || []).some(([lx,lz]) => Math.hypot(lx-x,lz-z) < 1.2)) continue;
+    out.push([x,z,yaw]);
+  }
+  return out;
+}
+{
+  const m = MAPS.square;
+  addCover(m,[
+    [19,-14,'gifts'],[28,-18,'gifts',2.4,3],[23,-21,'gifts'],[25,-11,'snowman'],                  // A: market corner
+    [-19,-10,'gifts'],[-28,-15,'gifts',3,2.4],[-23,-19,'gifts'],[-25,-8,'snowman'],              // B: under the stage
+    [-5,-13,'gifts'],[6,-15,'gifts'],[0,-20,'snowman'],                                          // CT side of the plaza
+    [-7,13,'gifts'],[7,14,'gifts'],[-16,21,'gifts'],[16,19,'gifts'],[0,22,'snowman'],            // T side lanes
+    [-30,20,'gifts'],[30,22,'gifts'],[-31,-27,'gifts'],[31,-30,'gifts'],[-12,-30,'pine'],[12,-31,'pine'],
+    [-21,6,'gifts'],[21,4,'gifts'],[-12,28,'pine'],[12,30,'pine'],
+    [-26,14,'gifts'],[26,15,'gifts'],[-12,4,'gifts'],[13,3,'gifts'],[-30,-2,'snowman'],[31,0,'snowman'],[-4,8,'snowman'],[5,-6,'snowman'],
+  ]);
+  m.title = 'Ялинкова площа'; m.big = true;
+  m.tagline = 'Велика площа: ярмарок, сцена і ялинка. Точки A і B для закладки.';
+  m.sites = { A:[24,-13,13,11], B:[-23,-10,13,11] };
+  m.tSpawns = teamZone(m,[-10,28,10,33],0);
+  m.ctSpawns = teamZone(m,[-10,-33,10,-28],Math.PI);
+  m.routes = {
+    A:[[[14,24],[30,12],[24,-12]],[[0,18],[9,2],[18,-10]]],
+    B:[[[-14,24],[-31,8],[-24,-9]],[[0,18],[-9,2],[-18,-8]]],
+  };
+  m.holds = { A:[[20,-17],[29,-10],[24,-19],[19,-8]], B:[[-19,-13],[-28,-6],[-24,-15],[-17,-5]], mid:[[0,-12],[3,-22]] };
+}
+{
+  const m = MAPS.rink;
+  addCover(m,[
+    [21,-9,'gifts'],[28,-13,'gifts',2.4,3],[24,-4,'gifts'],[19,-15,'snowman'],                    // A: east promenade
+    [-21,-9,'gifts'],[-28,-13,'gifts',2.4,3],[-24,-4,'gifts'],[-19,-15,'snowman'],                // B: west promenade
+    [-8,-22,'gifts'],[8,-23,'gifts'],[0,-27,'snowman'],                                          // CT approach
+    [-9,19,'gifts'],[9,18,'gifts'],[-20,12,'gifts'],[20,13,'gifts'],[0,30,'snowman'],             // T side
+    [-28,4,'gifts'],[29,7,'gifts'],[-14,-29,'pine'],[14,-29,'pine'],[-28,-26,'gifts'],[28,-27,'gifts'],
+    [-17,6,'gifts'],[17,7,'gifts'],[-25,20,'gifts'],[25,19,'gifts'],[-31,14,'snowman'],[31,15,'snowman'],[-6,24,'gifts'],[6,25,'gifts'],
+    // Tall stalls and gift stacks break the long sight lines across the low rink boards.
+    [-13,15,'stall',4.6,3.4],[13,15,'stall',4.6,3.4],[-12,-15,'stall',4.6,3.4],[12,-15,'stall',4.6,3.4],
+    [-5,12,'gifts',2.6,2.2,2.4],[5,12,'gifts',2.6,2.2,2.4],[-19,-2,'gifts',2.2,2.8,2.4],[19,-2,'gifts',2.2,2.8,2.4],
+    [-30,-10,'gifts',2.4,2.4,2.4],[30,-10,'gifts',2.4,2.4,2.4],
+  ]);
+  // An ice castle in the middle of the rink and two ice walls block the straight line between the bases.
+  const castle = m.solids.find(o => o.kind === 'sculpture' && Math.abs(o.x) < 1 && Math.abs(o.z) < 1);
+  if (castle) Object.assign(castle,{ w:5.4, d:3.2, h:3.3 });
+  m.solids.push(box(-10,1.5,2.6,1.4,2.6,'sculpture'),box(10,-1.5,2.6,1.4,2.6,'sculpture'));
+  m.title = 'Ковзанка'; m.big = true;
+  m.tagline = 'Велика ковзанка: лід посередині, міст і дві точки на набережних.';
+  m.sites = { A:[24,-6,12,12], B:[-24,-6,12,12] };
+  m.tSpawns = teamZone(m,[-11,27,11,31],0);
+  m.ctSpawns = teamZone(m,[-11,-31,11,-26],Math.PI);
+  m.routes = {
+    A:[[[14,26],[30,10],[25,-6]],[[4,20],[0,10],[0,-12],[18,-10]]],
+    B:[[[-14,26],[-30,10],[-25,-6]],[[-4,20],[0,10],[0,-12],[-18,-10]]],
+  };
+  m.holds = { A:[[20,-10],[29,-2],[26,-11],[19,-1]], B:[[-20,-10],[-29,-2],[-26,-11],[-19,-1]], mid:[[0,-20],[0,-16]] };
+}
+
 // ---- «Різдвяний ярмарок» — a bomb-defusal map built on a 2.2 m grid. ----
 // Classic structure: long A, short A over the catwalk, mid with doors, B tunnels, lower tunnel from mid.
 function gridMap(def) {
@@ -397,6 +495,8 @@ export const CROUCH = 1.22;
 export const MAX_PLAYERS = 20;
 export const MAX_BOTS = 8;
 export const SHIELD = 2.5;
+// Movement feel. CS-like was run 5.8, grip 52, air 11, jump 6, gravity 14, mantle .42.
+export const ARCADE = { run:6.6, grip:72, air:30, jump:7.4, gravity:17.5, hop:1.07, hopCap:1.3, mantle:.62 };
 // Party tuning: guns deal 60% of CS damage, so fights last ~1.7x longer. The AWP still kills with one body shot.
 export const TOUGHNESS = .6;
 export const DEFAULT_RULES = Object.freeze({ minutes:5, frags:20, closes:0, bots:0, skill:1, mode:'dm', rounds:8 });
@@ -520,13 +620,14 @@ export function move(p,input,map,dt) {
   if (input.crouch) p.crouch = true;
   else if (p.crouch && !collides(p.x,p.y,p.z,map,PLAYER_RADIUS,STAND)) p.crouch = false;
   const height = p.crouch ? CROUCH : STAND;
-  const base = (input.walk ? 2.55 : p.crouch ? 2.4 : 5.8)*(p.speedScale ?? 1)*(p.boost ? 1.45 : 1);
+  // Arcade movement for the party: quicker running, snappy starts and stops, strong air control.
+  const base = (input.walk ? 2.9 : p.crouch ? 2.8 : ARCADE.run)*(p.speedScale ?? 1)*(p.boost ? 1.45 : 1);
   const speed=base*(p.slow ? .47 : 1)/Math.max(1,Math.hypot(forward,side));
   const targetX=(Math.sin(yaw)*forward+Math.cos(yaw)*side)*speed;
   const targetZ=(-Math.cos(yaw)*forward+Math.sin(yaw)*side)*speed;
   const ax=targetX-(p.vx || 0), az=targetZ-(p.vz || 0);
   const icy = p.ground && onIce(map,p.x,p.z);
-  const grip = p.ground ? (icy ? 3.4 : 52) : 11;
+  const grip = p.ground ? (icy ? 3.4 : ARCADE.grip) : ARCADE.air;
   const blend=Math.min(1,grip*dt/(Math.hypot(ax,az)||1));
   p.vx=(p.vx || 0)+ax*blend;
   p.vz=(p.vz || 0)+az*blend;
@@ -534,7 +635,10 @@ export function move(p,input,map,dt) {
   p.coyote = p.ground ? .1 : Math.max(0,(p.coyote || 0)-dt);
   p.jumpBuffer = input.jump ? .12 : Math.max(0,(p.jumpBuffer || 0)-dt);
   if (p.jumpBuffer > 0 && p.coyote > 0 && (p.vy || 0) <= .01) {
-    p.vy=(p.crouch ? 4.9 : 6)*(p.boost ? 1.35 : 1); p.ground=false; p.coyote=0; p.jumpBuffer=0;
+    p.vy=(p.crouch ? ARCADE.jump*.85 : ARCADE.jump)*(p.boost ? 1.35 : 1); p.ground=false; p.coyote=0; p.jumpBuffer=0;
+    // Bunny-hop lite: each jump adds a little speed, capped so it stays fun rather than broken.
+    const flat = Math.hypot(p.vx || 0,p.vz || 0), cap = base*ARCADE.hopCap;
+    if (flat > base*.6) { const k = Math.min(cap,flat*ARCADE.hop)/flat; p.vx*=k; p.vz*=k; }
   }
   for (const axis of ['x','z']) {
     const velocity=axis==='x'?'vx':'vz';
@@ -542,7 +646,7 @@ export function move(p,input,map,dt) {
     const foot=p.ground ? Math.max(p.y,floorBelow(x,z,p.y+.29,map,PLAYER_RADIUS)) : p.y;
     if (!collides(x,foot,z,map,PLAYER_RADIUS,height)) { p.x=x; p.z=z; p.y=foot; continue; }
     // Mantle: while airborne, pull up onto a ledge that is at most 0.42 m above the feet.
-    const ledge = p.ground ? 0 : floorBelow(x,z,p.y+.42,map,PLAYER_RADIUS);
+    const ledge = p.ground ? 0 : floorBelow(x,z,p.y+ARCADE.mantle,map,PLAYER_RADIUS);
     if (ledge > p.y && !collides(x,ledge,z,map,PLAYER_RADIUS,height)) {
       p.x=x; p.z=z; p.y=ledge; p.vy=Math.max(p.vy || 0,0);
     } else p[velocity]*=icy ? -.35 : 0;
@@ -550,7 +654,7 @@ export function move(p,input,map,dt) {
   const floor=floorBelow(p.x,p.z,p.y,map,PLAYER_RADIUS);
   const ceiling=ceilingAbove(p.x,p.z,p.y+height,map,PLAYER_RADIUS);
   const wasGround = p.ground;
-  p.vy=(p.vy || 0)-14*dt;
+  p.vy=(p.vy || 0)-ARCADE.gravity*dt;
   p.y+=p.vy*dt;
   p.ground=p.y<=floor;
   if (p.ground) {

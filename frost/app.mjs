@@ -2228,11 +2228,8 @@ function prepareArt() {
   scene = new Renderer($('scenery'),quality === 'low' ? 'low' : 'scenery');
   // Arena previews are drawn after the page is already visible, one per tick, starting with the selected arena.
   const cameras = {
-    square:{ x:7.2,y:6.1,z:16.5,yaw:-.42,pitch:-.09,fov:1.02 },
-    depot:{ x:14.3,y:5.6,z:15.7,yaw:-.8,pitch:-.20,fov:1.02 },
-    portal:{ x:5.7,y:6.4,z:13.3,yaw:-.37,pitch:-.14,fov:.91 },
-    rink:{ x:12.5,y:6.8,z:13.5,yaw:-.78,pitch:-.27,fov:1.02 },
-    city:{ x:20,y:9,z:30,yaw:-.62,pitch:-.2,fov:1.05 },
+    square:{ x:10.5,y:8,z:24,yaw:-.42,pitch:-.13,fov:1.05 },
+    rink:{ x:18,y:9.4,z:19.5,yaw:-.78,pitch:-.3,fov:1.05 },
     yarmarok:{ x:5,y:13,z:30,yaw:-.25,pitch:-.42,fov:1.1 },
   };
   const order = Object.keys(cameras).sort((a,b) => (b === map) - (a === map));
