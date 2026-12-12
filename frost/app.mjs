@@ -1241,6 +1241,9 @@ function bar(label, value) {
   return row;
 }
 const statsOf = w => [['Шкода',w.damage*(w.pellets || 1)/120],['Темп',(1/w.delay)/14],['Точність',1-Math.min(1,(w.spread+w.moveSpread*.4)*8)],['Броня',w.pen],['Рух',(w.speed-200)/60]];
+// Arcade rarity by price: grey-blue, blue, purple, orange. Only colours the cards, no gameplay effect.
+const TIERS = ['Звичайна','Рідкісна','Епічна','Легендарна'];
+const tierOf = info => info.price < 1000 ? 0 : info.price < 2600 ? 1 : info.price < 4000 ? 2 : 3;
 let detailEntry = null;
 function showDetail(entry) {
   const box = $('buy-detail');
@@ -1253,7 +1256,11 @@ function showDetail(entry) {
   const about = document.createElement('p');
   about.className = 'buy-about';
   about.textContent = info.detail || '';
-  const parts = [title,about];
+  const rarity = document.createElement('p');
+  rarity.className = 'buy-rarity';
+  rarity.textContent = TIERS[tierOf(info)];
+  const parts = [rarity,title,about];
+  box.dataset.tier = tierOf(info);
   if (info.team && state.mode === 'bomb') {
     const team = document.createElement('p');
     team.className = `buy-team team-${info.team}`;
@@ -1332,7 +1339,7 @@ function renderBuy() {
     const li = document.createElement('li');
     const button = document.createElement('button');
     button.type = 'button';
-    button.className = `buy-card${entry === detailEntry ? ' focus' : ''}`;
+    button.className = `buy-card tier-${tierOf(info)}${entry === detailEntry ? ' focus' : ''}`;
     const poor = !reason && you.cash < cost;
     button.setAttribute('aria-disabled',String(Boolean(reason) || !state.buy || poor));
     if (reason) button.classList.add('blocked');
