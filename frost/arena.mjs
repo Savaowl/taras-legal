@@ -525,19 +525,20 @@ export function propShape(map, index) {
 // The object a hider would turn into: the disguisable solid closest to the view
 // direction within reach. Shared by the server and the client's on-screen prompt.
 export function disguiseTarget(map, p) {
-  const look = direction(p.yaw,p.pitch);
-  const eye = [p.x,p.y+(p.prop >= 0 ? Math.min(1.6,(map.solids[p.prop]?.h || 1.6)*.8) : EYE),p.z];
+  // Horizontal only: a low gift right under your nose counts even when you look straight ahead.
+  const lx = Math.sin(p.yaw), lz = -Math.cos(p.yaw);
   let best = -1, bestScore = Infinity;
   map.solids.forEach((b,i) => {
     if (!canDisguise(b) || i === p.prop) return;
     const cx = Math.max(b.x-b.w/2,Math.min(b.x+b.w/2,p.x)), cz = Math.max(b.z-b.d/2,Math.min(b.z+b.d/2,p.z));
     const edge = Math.hypot(cx-p.x,cz-p.z);
     if (edge > HIDE.reach) return;
-    const to = [b.x-eye[0],Math.min(b.h*.6,1.4)-eye[1],b.z-eye[2]], len = Math.hypot(...to) || 1;
-    const angle = Math.acos(Math.max(-1,Math.min(1,(to[0]*look[0]+to[1]*look[1]+to[2]*look[2])/len)));
-    const reachAngle = Math.atan2(Math.max(b.w,b.d)/2+.4,Math.max(len,.5));
-    if (angle > reachAngle+.12) return;
-    const score = angle/(reachAngle+.12) + edge*.04;
+    const dx = b.x-p.x, dz = b.z-p.z, len = Math.hypot(dx,dz) || .01;
+    const angle = Math.acos(Math.max(-1,Math.min(1,(dx*lx+dz*lz)/len)));
+    // Wider objects and closer ones fill more of the view; touching counts across the whole front.
+    const limit = edge < .9 ? 1.2 : Math.atan2(Math.max(b.w,b.d)/2+.4,Math.max(len,.5))+.12;
+    if (angle > limit) return;
+    const score = angle/limit + edge*.04;
     if (score < bestScore) { bestScore = score; best = i; }
   });
   return best;
@@ -945,7 +946,7 @@ export class Match {
       iceUntil:0, flashUntil:0, grenadeType:p.stock.findIndex(Boolean) < 0 ? 0 : p.stock.findIndex(Boolean), reloadAt: 0, nextShot: 0, respawnAt: 0,
       recoil:0, shieldUntil:this.mode === 'bomb' ? 0 : this.time+SHIELD, streak:0, act:0, waiting:false, scoped:0, watch:null, holdSite:null,
       spawnSeq:(p.spawnSeq || 0)+1, snowHits:null, lastToss:p.input.toss || 0, presses:p.input.presses || ZERO_PRESSES, botThink:0, path:null, route:null, hold:null,
-      prop:-1, radius:0, propH:0, maxHp:100, propAt:0, useHeld:false, hideSpot:null, settled:false, lastHp:undefined, sus:null, probeAt:0, probe:null, tour:null, heard:null, targetId:null });
+      prop:-1, radius:0, propH:0, maxHp:100, propAt:0, useHeld:false, usePending:false, hideSpot:null, settled:false, lastHp:undefined, sus:null, probeAt:0, probe:null, tour:null, heard:null, targetId:null });
     if (this.mode === 'hide') p.shieldUntil = 0;
     p.input = { ...p.input, weapon };
     if (this.mode === 'dm') p.armor = 100; // casual: everyone spawns in kevlar in deathmatch
@@ -973,7 +974,23 @@ export class Match {
       grenadeType:Number.isInteger(data.grenadeType) && GRENADES[data.grenadeType] ? data.grenadeType : p.grenadeType,
       seq:num(data.seq), presses,
     };
+    if (Number.isSafeInteger(data.useTaps) && data.useTaps > (p.useTaps || 0) && data.useTaps <= 1e9) { p.useTaps = data.useTaps; p.usePending = true; }
     p.lastInput = this.time;
+  }
+
+  freeSpot(p, shape) {
+    let best = null;
+    for (let r = .15; r <= 1.5 && !best; r += .15) {
+      for (let k = 0; k < 16; k++) {
+        const a = k/16*Math.PI*2, x = p.x+Math.cos(a)*r, z = p.z+Math.sin(a)*r;
+        if (Math.abs(x) > this.map.size-.5 || Math.abs(z) > this.map.size-.5) continue;
+        if (collides(x,p.y,z,this.map,shape.radius,shape.height)) continue;
+        let clear = true;
+        for (let t = .25; t < 1 && clear; t += .25) clear = !collides(p.x+(x-p.x)*t,p.y,p.z+(z-p.z)*t,this.map,PLAYER_RADIUS,STAND);
+        if (clear) { best = [x,z]; break; }
+      }
+    }
+    return best;
   }
 
   // Hide and seek: turn a hider into a copy of map object `index`, keeping the share of health.
@@ -982,7 +999,13 @@ export class Match {
     if (this.mode !== 'hide' || p.role !== 'H' || p.hp <= 0 || !canDisguise(b) || p.prop === index) return false;
     if (this.time < p.propAt) return false;
     const shape = propShape(this.map,index);
-    if (collides(p.x,p.y,p.z,this.map,shape.radius,shape.height)) { this.event('nodisguise',{ to:p.id }); p.propAt = this.time+.6; return false; }
+    if (collides(p.x,p.y,p.z,this.map,shape.radius,shape.height)) {
+      // Pressed right against the object (or a wall): step to the nearest spot where the copy fits,
+      // at most 1.5 m away and never through a wall.
+      const spot = this.freeSpot(p,shape);
+      if (!spot) { this.event('nodisguise',{ to:p.id }); p.propAt = this.time+.6; return false; }
+      p.x = spot[0]; p.z = spot[1]; p.vx = p.vz = 0;
+    }
     const max = propHp(b);
     p.hp = Math.max(1,Math.round(p.hp/(p.maxHp || 100)*max));
     p.maxHp = max;
@@ -1233,7 +1256,11 @@ export class Match {
   hideDeath(victim, attacker, info) {
     const prop = victim.prop >= 0 ? this.map.solids[victim.prop] : null;
     if (victim.role === 'H') {
-      if (attacker) { attacker.kills++; attacker.st.found++; attacker.pts = (attacker.pts || 0)+2; }
+      if (attacker) {
+        attacker.kills++; attacker.st.found++; attacker.pts = (attacker.pts || 0)+2;
+        // A find refills the seeker's spare shells and rounds.
+        for (const index of [attacker.primary,attacker.secondary]) if (index >= 0) attacker.reserve[index] = WEAPONS[index].reserve;
+      }
       victim.role = 'S';
       victim.respawnAt = this.time + HIDE.respawn;
       this.event('found',{ from:attacker?.name || '', fromId:attacker?.id, to:victim.name, toId:victim.id, k:prop ? propName(prop) : '' });
@@ -2124,12 +2151,14 @@ export class Match {
         // Hiders have no weapons; E turns them into the object they look at.
         if (p.role === 'H') {
           input = { ...input, fire:false, presses:[p.presses[0],...(input.presses || p.presses).slice(1)] };
-          const pressed = input.use && !p.useHeld;
+          const pressed = input.use && !p.useHeld || p.usePending;
           p.useHeld = Boolean(input.use);
+          p.usePending = false;
           if (pressed && !p.bot) { const target = disguiseTarget(this.map,{ ...p, yaw:input.yaw ?? p.yaw, pitch:input.pitch ?? p.pitch }); if (target >= 0) this.disguise(p,target); }
           if (p.prop >= 0) input = { ...input, crouch:false };
         } else if (this.phase !== 'seek') input = { ...input, fire:false, presses:[p.presses[0],...(input.presses || p.presses).slice(1)] };
       }
+      p.usePending = false; // a tap of E counts only for the step it arrives in
       const presses = input.presses || p.presses;
       const firePressed = presses[0] > p.presses[0];
       const jumpPressed = presses[1] > p.presses[1];
@@ -2234,11 +2263,12 @@ export class Match {
     const text = RADIO[radio];
     if (!text) return { error:'Порожнє повідомлення.' };
     p.chatAt = this.time + .6;
-    const team = this.mode === 'bomb' && (data.team || radio >= 0) ? p.team : undefined;
+    // Radio stays within the team in bomb mode and within the role (hiders / seekers) in hide and seek.
+    const team = this.mode === 'bomb' && (data.team || radio >= 0) ? p.team : this.mode === 'hide' ? p.role : undefined;
     this.event('chat',{ from:id, n:p.name, team, text, r:radio, dead:p.hp <= 0 ? 1 : 0 });
     // A bot teammate answers some radio calls.
     if (radio >= 0 && radio !== 11 && radio !== 12 && Math.random() < .55) {
-      const mate = [...this.players.values()].find(q => q.bot && q.hp > 0 && q.id !== id && (!team || q.team === team));
+      const mate = [...this.players.values()].find(q => q.bot && q.hp > 0 && q.id !== id && (!team || (this.mode === 'hide' ? q.role : q.team) === team));
       if (mate) (this.pendingChat ||= []).push({ at:this.time+.8+Math.random()*.8, id:mate.id, radio:Math.random() < .85 ? 11 : 12 });
     }
     return { ok:true };
@@ -2273,7 +2303,7 @@ export class Match {
       rk: this.rockets.map(({ id, x, y, z, dx, dy, dz }) => ({ id, x:f(x), y:f(y), z:f(z), dx:f(dx), dy:f(dy), dz:f(dz) })),
       sm: this.smokes.map(({ id, x, y, z, r, born, until }) => ({ id, x:f(x), y:f(y), z:f(z), r, born:f(born), until:f(until) })),
       dr: this.drops.map(({ id, w, x, y, z }) => ({ id, w, x:f(x), y:f(y), z:f(z) })),
-      u: this.items.map(item => item.readyAt <= this.time ? 1 : 0),
+      u: this.items.map(item => this.mode !== 'hide' && item.readyAt <= this.time ? 1 : 0),
       mode:this.mode, buy:this.canBuy(), deal:this.deal, ...(this.awards && { aw:this.awards }),
       ...(this.mode === 'hide' && { phase:this.phase, score:this.score, base:this.seekBase && [this.seekBase[0],this.seekBase[1]] }),
       ...(this.mode === 'bomb' && { phase:this.phase, score:this.score,

@@ -1114,6 +1114,8 @@ document.addEventListener('keydown', event => {
   if (session && engaged() && !event.repeat && chatKeys(event)) return;
   if (session && event.code === 'Escape' && !$('resume-hint').hidden && !shop.open) { showPause(); return; }
   if (!session || !engaged()) return;
+  // Counted like shots, so a quick tap of E is not lost between two input packets.
+  if (event.code === 'KeyE' && !event.repeat) session.useTaps = (session.useTaps || 0)+1;
   if (freeAim && event.code === 'Escape') { event.preventDefault(); showPause(); return; }
   if (!$('score').hidden && (event.code === 'PageUp' || event.code === 'PageDown')) {
     event.preventDefault();
@@ -1177,7 +1179,7 @@ function controls(consume = false) {
   const has = key => active && keys.has(key);
   const input = { yaw,pitch,weapon,grenadeType,presses,
     forward:Number(has('KeyW'))-Number(has('KeyS')),side:Number(has('KeyD'))-Number(has('KeyA')),
-    jump:active&&(jumpTap||has('Space')),walk:has('ShiftLeft')||has('ShiftRight'),crouch:has('KeyC'),use:has('KeyE'),scope:scoped,
+    jump:active&&(jumpTap||has('Space')),walk:has('ShiftLeft')||has('ShiftRight'),crouch:has('KeyC'),use:has('KeyE'),useTaps:session?.useTaps || 0,scope:scoped,
     reload:active&&(reloadTap||has('KeyR')),fire:active&&(fireTap||pointerDown), s:session?.you?.s ?? -1 };
   if (consume) fireTap = jumpTap = reloadTap = false;
   return input;
@@ -2081,7 +2083,8 @@ async function sendChat(data) {
 }
 function showChat(e) {
   const you = session.you;
-  if (e.team && you?.team && e.team !== you.team) return;
+  const side = session.state?.mode === 'hide' ? you?.ro : you?.team;
+  if (e.team && side && e.team !== side) return;
   const row = document.createElement('div');
   row.className = (e.r >= 0 ? 'radio' : '')+(e.team ? ' team' : '')+(e.from === session.id ? ' mine' : '');
   const who = document.createElement('b');
@@ -2328,7 +2331,8 @@ function renderMatch(dt) {
   const hider = hideMode && you.ro === 'H';
   const outside = (thirdPerson || hider) && you.hp > 0;
   const shape = you.pr >= 0 ? propShape(map3,you.pr) : null;
-  if (!camera && outside && shape) camera = chase(predicted,yaw,viewPitch,Math.min(2.4,Math.max(1.1,shape.height*.75)),Math.max(shape.w,shape.d)*.6);
+  // Higher and further back than for a person, so the hider sees over and around his own object.
+  if (!camera && outside && shape) camera = chase(predicted,yaw,viewPitch,Math.min(3.2,Math.max(1.7,shape.height*.6+.9)),Math.max(shape.w,shape.d)*.7+.4);
   if (!camera) camera = outside ? chase(predicted,yaw,viewPitch,eyeLevel) :
     firstPerson(predicted,yaw,viewPitch-(you.hp > 0 ? 0 : .15),clock,moving,eyeLevel-landDip);
   const drawn = outside ? [...otherPlayers,{ id:current.id,n:you.n,x:predicted.x,y:predicted.y,z:predicted.z,yaw,hp:you.hp,

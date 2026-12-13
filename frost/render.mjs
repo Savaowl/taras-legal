@@ -635,7 +635,12 @@ function mapMesh(id) {
     }
     if (['stall','train','gifts','arch'].includes(b.kind) && rnd() < .7) {
       const sx = rnd() < .5 ? -1 : 1, sz = rnd() < .5 ? -1 : 1;
+      const from = mesh.vertices.length;
       drift(mesh,b.x+sx*b.w/2,b.z+sz*b.d/2,.5+rnd()*.5,.18+rnd()*.14,rnd);
+      // Keep this object's corner drift so a hider's copy of it gets the very same one.
+      const own = mesh.vertices.slice(from);
+      for (let k=0;k<own.length;k+=8) { own[k] -= b.x; own[k+2] -= b.z; }
+      solidDrifts.set(id+':'+i,own);
     }
     solidPiece(mesh,b,i,id,rnd,map);
   }
@@ -674,12 +679,15 @@ function mapMesh(id) {
 
 // Hide and seek: a disguised hider is drawn as a copy of a map object, built at the origin.
 const propPieces = new Map();
+const solidDrifts = new Map();
 function propPiece(mapId, index) {
   const key = mapId+':'+index;
   if (propPieces.has(key)) return propPieces.get(key);
   const map = MAPS[mapId], b = map.solids[index];
+  builtMap(mapId);
   const mesh = new Mesh();
   solidPiece(mesh,{ ...b, x:0, z:0 },index,mapId,rng(index+1),map);
+  mesh.vertices.push(...(solidDrifts.get(key) || []));
   const piece = { vertices:new Float32Array(mesh.vertices), bulbs:mesh.bulbs, lamps:mesh.lamps, w:b.w, d:b.d, h:b.h };
   propPieces.set(key,piece);
   return piece;
