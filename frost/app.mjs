@@ -1,7 +1,7 @@
 import { MAPS, WEAPONS, GRENADES, PICKUPS, DEFAULT_RULES, MAX_PLAYERS, roomRules, Match, STEP, move, eyeHeight, direction, lineOfSight, siteAt, TEAMS, BOMB, KNIFE, GRENADE_HAND, BUY_MENU, EQUIPMENT } from './arena.mjs';
 import { Renderer, scenic, firstPerson, preloadHeroes } from './render.mjs';
 import { HEROES, modelHeroes, playerHero } from './heroes.mjs';
-import { RADIO, RADIO_MENUS, itemPrice } from './arena.mjs';
+import { RADIO, RADIO_MENUS, itemPrice, HIDE, ROLES, propName, propShape, disguiseTarget } from './arena.mjs';
 
 const $ = id => document.getElementById(id);
 const home = $('home');
@@ -45,6 +45,8 @@ let scene;
 let renderer;
 let heroPreview;
 let session;
+// Test hook for automated checks only: /?debug exposes the running session (practice runs locally anyway).
+if (new URLSearchParams(location.search).has("debug")) Object.defineProperty(window,"__frost",{ get:() => ({ session }) });
 let audio;
 let customAudio;
 const shotClips = new Map();
@@ -420,7 +422,7 @@ function selectedRules() {
 function shortRules(rules, includeEnd = true) {
   const localHour = rules.closes ? new Date(rules.closes).toLocaleTimeString('uk-UA',{ hour:'2-digit',minute:'2-digit' }) : '';
   const bots = rules.bots ? ` · ботів ${rules.bots}` : '';
-  const goal = rules.mode === 'bomb' ? `Бомба · до ${rules.rounds} перемог` : `${rules.minutes} хв · ${rules.frags} фрагів`;
+  const goal = rules.mode === 'bomb' ? `Бомба · до ${rules.rounds} перемог` : rules.mode === 'hide' ? `Хованки · ${rules.rounds} раундів` : `${rules.minutes} хв · ${rules.frags} фрагів`;
   return `${goal}${bots}${includeEnd && localHour ? ` · до ${localHour}` : ''}`;
 }
 
@@ -428,14 +430,16 @@ function refreshRules() {
   const { rules } = roomRules(selectedRules());
   if (!rules) return;
   $('settings-preview').textContent = shortRules(rules);
-  $('round-summary').textContent = rules.mode === 'bomb' ? `Закладка бомби · до ${rules.rounds} перемог` : `${rules.minutes} хв або ${rules.frags} фрагів`;
+  $('round-summary').textContent = rules.mode === 'bomb' ? `Закладка бомби · до ${rules.rounds} перемог` : rules.mode === 'hide' ? `Хованки · ${rules.rounds} раундів по ${HIDE.seek/60} хв` : `${rules.minutes} хв або ${rules.frags} фрагів`;
   syncMode(rules.mode);
   if (action === 'practice') $('mode-capacity').textContent = rules.bots ? `Ти та ${rules.bots} ${rules.bots === 1 ? 'бот' : rules.bots < 5 ? 'боти' : 'ботів'}` : 'Тільки ти';
 }
 function syncMode(mode) {
-  const bomb = mode === 'bomb';
-  for (const el of document.querySelectorAll('.dm-only')) el.hidden = bomb;
-  for (const el of document.querySelectorAll('.bomb-only')) el.hidden = !bomb;
+  const bomb = mode === 'bomb', rounds = bomb || mode === 'hide';
+  for (const el of document.querySelectorAll('.dm-only')) el.hidden = rounds;
+  for (const el of document.querySelectorAll('.bomb-only')) el.hidden = !rounds;
+  $('round-wins-label').textContent = bomb ? 'Перемог для виграшу матчу' : 'Раундів у матчі';
+  $('hide-note').hidden = mode !== 'hide';
   for (const card of document.querySelectorAll('.arena')) card.classList.toggle('unavailable',bomb && !MAPS[card.dataset.map].sites);
   if (bomb && !MAPS[map].sites) selectMap('yarmarok');
 }
@@ -879,6 +883,7 @@ async function reconnect(current) {
 }
 
 function roundOrder(snapshot) {
+  if (snapshot.mode === 'hide') return [...snapshot.p].sort((a,b) => (b.pts || 0)-(a.pts || 0) || b.k-a.k || a.n.localeCompare(b.n,'uk'));
   return [...snapshot.p].sort((a,b) => b.k-a.k || a.d-b.d || a.n.localeCompare(b.n,'uk'));
 }
 
@@ -1145,7 +1150,10 @@ document.addEventListener('keydown', event => {
     }
   }
   if (event.code === 'KeyQ' && you && has(you,lastWeapon)) select(lastWeapon);
-  if (event.code === 'KeyB') showShop();
+  if (event.code === 'KeyB') {
+    if (session?.state?.mode === 'hide') { denySound(); combatNote('У хованках закупу немає'); }
+    else showShop();
+  }
   if (event.code === 'KeyM' && session.state?.mode === 'bomb' && session.you) chooseTeam(session.you.team === 'T' ? 'CT' : 'T');
   if (event.code === 'KeyG') {
     if (weapon === KNIFE || weapon === GRENADE_HAND) denySound();
@@ -1170,7 +1178,7 @@ function controls(consume = false) {
   const input = { yaw,pitch,weapon,grenadeType,presses,
     forward:Number(has('KeyW'))-Number(has('KeyS')),side:Number(has('KeyD'))-Number(has('KeyA')),
     jump:active&&(jumpTap||has('Space')),walk:has('ShiftLeft')||has('ShiftRight'),crouch:has('KeyC'),use:has('KeyE'),scope:scoped,
-    reload:active&&(reloadTap||has('KeyR')),fire:active&&(fireTap||pointerDown) };
+    reload:active&&(reloadTap||has('KeyR')),fire:active&&(fireTap||pointerDown), s:session?.you?.s ?? -1 };
   if (consume) fireTap = jumpTap = reloadTap = false;
   return input;
 }
@@ -1421,7 +1429,7 @@ function moveShopCursor(dx,dy) {
   if (inside !== shopCursor.hover) { shopCursor.hover?.classList.remove('vhover'); inside?.classList.add('vhover'); shopCursor.hover = inside; inside?.dispatchEvent(new Event('mouseenter')); }
 }
 function showShop(message = '') {
-  if (!session?.you || session.state.closed || shop.open) return;
+  if (!session?.you || session.state.closed || shop.open || session.state.mode === 'hide') return;
   buyCategory = -1;
   viewCategory = session.lastCategory ?? (session.you.cash >= 2700 ? 3 : 0);
   detailEntry = null;
@@ -1559,6 +1567,11 @@ function receive(state) {
   if (!you) return;
   const recovering = current.lastFrame + 3 < clock || !current.state;
   const old = current.you;
+  // A disguised hider moves with the object's footprint and height.
+  const shape = you.pr >= 0 ? propShape(MAPS[current.map],you.pr) : null;
+  you.radius = shape?.radius || 0;
+  you.propH = shape?.height || 0;
+  if (current.predicted) { current.predicted.radius = you.radius; current.predicted.propH = you.propH; }
   if (current.state?.round !== state.round) {
     current.cashChangeUntil = 0;
     $('cash-change').hidden = true;
@@ -1572,7 +1585,7 @@ function receive(state) {
     current.predicted = { ...you };
     yaw = you.yaw;
     pitch = you.pitch;
-    if (!old || !has(you,weapon)) weapon = you.w;
+    if (!old || !has(you,weapon) || state.mode === 'hide') weapon = you.w; // hide and seek: the role decides the loadout
     if (!you.stock[grenadeType]) grenadeType = Math.max(0,you.stock.findIndex(Boolean));
     keys.delete('Space');
   }
@@ -1590,7 +1603,8 @@ function receive(state) {
   $('resume').disabled = state.closed;
   $('pause-shop').disabled = state.closed;
   syncTeamPick(state,you);
-  $('pause-mode').textContent = state.mode === 'bomb' ? 'Закладка бомби' : 'Deathmatch';
+  $('pause-mode').textContent = state.mode === 'bomb' ? 'Закладка бомби' : state.mode === 'hide' ? 'Хованки' : 'Deathmatch';
+  $('pause-shop').disabled = state.closed || state.mode === 'hide';
   $('pause-map').textContent = $('match-map').textContent;
   if (state.closed && !current.finished) {
     current.finished = true;
@@ -1712,6 +1726,7 @@ function receive(state) {
       if (!playNamed(['c4_explode1.wav'],.4/(1+d*.04))) { fireworks(.35/(1+d*.05)); tone(70,25,1.4,.3/(1+d*.05),'sawtooth'); }
       current.effects.push({ type:'burst',x:e.x,y:e.y+.5,z:e.z,kind:0,id:e.id,at:clock },{ type:'burst',x:e.x+1,y:e.y+1.4,z:e.z-1,kind:1,id:e.id+1,at:clock+.08 });
     }
+    if (state.mode === 'hide') hideEvent(e,state,you,current);
     if (e.type === 'roundend') {
       const team = TEAMS[e.winner].name.toUpperCase();
       announceText([`${team} ПЕРЕМОГЛИ`],`${reasons[e.reason]} · ${e.score.T} : ${e.score.CT}`,e.winner);
@@ -1721,8 +1736,8 @@ function receive(state) {
         if (!voice(won ? 'you_win' : 'you_lose',.9,1.2)) say(e.winner === 'T' ? 'Terrorists win' : 'Counter-terrorists win');
       }
     }
-    if (e.type === 'matchend') voice(you.team === e.winner ? 'congratulations' : 'game_over',.9,2.4);
-    if (e.type === 'matchend') announceText([`МАТЧ ВИГРАЛИ ${TEAMS[e.winner].name.toUpperCase()}`],`${e.score.T} : ${e.score.CT} · новий матч за 9 с`,e.winner);
+    if (e.type === 'matchend' && state.mode !== 'hide') voice(you.team === e.winner ? 'congratulations' : 'game_over',.9,2.4);
+    if (e.type === 'matchend' && state.mode !== 'hide') announceText([`МАТЧ ВИГРАЛИ ${TEAMS[e.winner].name.toUpperCase()}`],`${e.score.T} : ${e.score.CT} · новий матч за 9 с`,e.winner);
     if (e.type === 'burst') {
       const volume = .19/(1+Math.hypot(you.x-e.x,you.z-e.z)*.15);
       if (e.kind === 2) sfx('glass',.5,{ at:[e.x,e.z] });
@@ -1740,6 +1755,75 @@ function receive(state) {
   updateHud();
   updateShop();
   if (!$('score').hidden) updateScore();
+}
+
+// ---- Hide and seek: announcements, the bell, notes. ----
+function bell(at, volume) {
+  if (!audio || audio.state !== 'running' || muted) return;
+  const me = session?.predicted || session?.you;
+  let gainValue = volume, pan = 0;
+  if (at && me) {
+    const dx = at[0]-me.x, dz = at[1]-me.z, dist = Math.hypot(dx,dz);
+    gainValue = volume/(1+dist*.07);
+    pan = Math.max(-1,Math.min(1,(dx*Math.cos(yaw)+dz*Math.sin(yaw))/Math.max(dist,1)*.85));
+  }
+  const out = audio.createStereoPanner ? audio.createStereoPanner() : audio.createGain();
+  if (out.pan) out.pan.value = pan;
+  out.connect(effectsBus);
+  // Sleigh bells: three quick shakes of bright partials.
+  for (let k=0;k<3;k++) for (const [f,v] of [[2350,1],[3520,.6],[4690,.35]]) {
+    const t = audio.currentTime+k*.14+Math.random()*.02;
+    const osc = audio.createOscillator(), gain = audio.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(f*(1+(Math.random()-.5)*.02),t);
+    gain.gain.setValueAtTime(gainValue*v*.5,t);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+.35);
+    osc.connect(gain).connect(out);
+    osc.start(t); osc.stop(t+.36);
+  }
+}
+const hidePings = [];
+function hideEvent(e, state, you, current) {
+  const mine = e.to === current.id;
+  if (e.type === 'hround') {
+    current.blooded = false;
+    const seeker = you.ro === 'S';
+    announceText([`РАУНД ${e.n}`],seeker ? `Ти шукач · заплющ очі на ${HIDE.hide} с` : `Ховайся! ${HIDE.hide} секунд · E — стати предметом`,seeker ? 'S' : 'H');
+    voice('round') && e.n <= 10 && voice(String(e.n),.9,.55);
+  }
+  if (e.type === 'seek') {
+    announceText(['ШУКАЧІ ВИЙШЛИ'],you.ro === 'S' ? 'Шукай предмети, яких тут не було' : 'Стій тихо · рух видно здалеку','S');
+    voice('war_go_go_go',.85);
+  }
+  if (e.type === 'found') {
+    if (e.toId === current.id) session.lastFound = you.s;
+    if (e.toId === current.id) { announceText(['ТЕБЕ ЗНАЙШЛИ'],`Тепер ти шукач · ${e.from}`,'S'); sfx('lose',.4); }
+    else if (e.fromId === current.id) { announceText(['ЗНАЙДЕНО!'],e.k ? `${e.to} ховався як «${e.k}»` : e.to,'S'); sfx('levelup',.45); }
+    else combatNote(`${e.from} знайшов ${e.to}${e.k ? ` · «${e.k}»` : ''}`);
+  }
+  if (e.type === 'hideend') {
+    const won = e.winner === 'H' ? you.ro === 'H' && you.hp > 0 : you.ro === 'S';
+    announceText([e.winner === 'H' ? 'ХОВАЛЬНИКИ ВИСТОЯЛИ' : 'УСІХ ЗНАЙДЕНО'],
+      e.winner === 'H' ? `Вижили: ${e.survivors.join(', ')} · ${e.score.H} : ${e.score.S}` : `Ховаються ${e.score.H} : ${e.score.S} Шукачі`,e.winner);
+    sfx(won ? 'win' : 'lose',.55);
+    voice(won ? 'you_win' : 'you_lose',.9,1.2);
+  }
+  if (e.type === 'matchend') {
+    announceText(['МАТЧ ЗАВЕРШЕНО'],`Ховаються ${e.score.H} : ${e.score.S} Шукачі · новий матч за 9 с`);
+    voice('congratulations',.9,2.4);
+  }
+  if (e.type === 'jingle') {
+    bell([e.x,e.z],mine ? .05 : .16);
+    if (mine) combatNote('Твій дзвіночок задзвенів · шукачі його почули');
+    else if (you.ro === 'S') {
+      // The radar shows roughly where it rang: a few metres off, never the exact spot.
+      const r = ((e.id*2654435761)>>>0)/4294967296, a = r*Math.PI*2, d = 1+((e.id*40503)%100)/100*2.5;
+      hidePings.push({ x:e.x+Math.cos(a)*d, z:e.z+Math.sin(a)*d, at:clock });
+    }
+  }
+  if (e.type === 'disguise' && mine) { combatNote(`Ти тепер: «${propName(MAPS[current.map].solids[e.i])}»`); tone(520,1240,.16,.05,'sine'); }
+  if (e.type === 'nodisguise' && mine) { combatNote('Тут цей предмет не поміститься · відійди трохи'); denySound(); }
+  if (e.type === 'penalty' && mine) { combatNote(`−${HIDE.penalty} HP · це справжній предмет`); tone(330,180,.14,.05,'square'); }
 }
 
 let headAt = -10;
@@ -1791,11 +1875,51 @@ function announce(e, first = false) {
 }
 
 const reasons = { elim:'Супротивників знешкоджено', defuse:'Бомбу розміновано', explode:'Бомба вибухнула', time:'Час вийшов' };
+function updateHideObjective(state, you, predicted) {
+  $('team-bar').hidden = false;
+  $('team-bar').classList.add('hide');
+  display('side-t','ХОВАЮТЬСЯ');
+  display('side-ct','ШУКАЧІ');
+  display('score-t',state.score.H);
+  display('score-ct',state.score.S);
+  const alive = role => state.p.filter(p => p.ro === role && p.hp > 0).length;
+  const total = role => state.p.filter(p => p.ro === role).length;
+  display('alive-t',`${'●'.repeat(alive('H'))}${'○'.repeat(Math.max(0,total('H')-alive('H')))}`);
+  display('alive-ct',`${'●'.repeat(total('S'))}`);
+  const left = Math.max(0,Math.ceil(state.ends-state.t));
+  display('phase-clock',`${Math.floor(left/60)}:${String(left%60).padStart(2,'0')}`);
+  $('phase-clock').parentElement.classList.toggle('bomb',state.phase === 'seek' && left <= 20);
+  display('phase-label',{ warmup:'ЧЕКАЄМО ГРАВЦІВ', hide:'ХОВАЮТЬСЯ', seek:`ПОШУК · РАУНД ${state.round}`, post:'РАУНД ЗАВЕРШЕНО', over:'МАТЧ ЗАВЕРШЕНО' }[state.phase] || '');
+  $('act-bar').hidden = true;
+  // Seekers keep their eyes shut while the others hide.
+  const blind = you.ro === 'S' && state.phase === 'hide' && you.hp > 0;
+  $('blindfold').hidden = !blind;
+  if (blind) display('blind-left',`${left}`);
+  let hint = '';
+  const map = MAPS[session.map];
+  if (state.phase === 'warmup') hint = 'Розминка: потрібно щонайменше двоє гравців (або додай ботів)';
+  else if (you.hp <= 0) hint = '';
+  else if (you.ro === 'H') {
+    const target = disguiseTarget(map,{ ...predicted, yaw, pitch, prop:you.pr });
+    const name = target >= 0 ? propName(map.solids[target]) : '';
+    if (you.pr >= 0) hint = `Ти — «${propName(map.solids[you.pr])}» · стій тихо${name ? ` · E — стати «${name}»` : ''}`;
+    else hint = name ? `E — стати «${name}»` : 'Підійди до подарунка, сніговика чи ялинки й наведи на нього приціл';
+    session.disguiseTarget = target;
+  } else if (state.phase === 'seek') hint = `Шукай предмети не на своєму місці · постріл у справжній предмет −${HIDE.penalty} HP`;
+  $('obj-hint').hidden = !hint;
+  if (hint) display('obj-hint',hint);
+}
 function updateObjective(state, you, predicted, spectating) {
-  const bomb = state.mode === 'bomb';
+  const bomb = state.mode === 'bomb', hide = state.mode === 'hide';
   game.classList.toggle('bomb-mode',bomb);
+  game.classList.toggle('hide-mode',hide);
+  game.classList.toggle('hider',hide && you.ro === 'H');
+  game.classList.toggle('seeker',hide && you.ro === 'S');
+  if (!hide) { $('blindfold').hidden = true; $('team-bar').classList.remove('hide'); display('side-t','ГРІНЧІ'); display('side-ct','ВАРТА'); }
   $('team-bar').hidden = !bomb;
   for (const el of document.querySelectorAll('.bomb-key')) el.hidden = !bomb;
+  for (const el of document.querySelectorAll('.hide-key')) el.hidden = !(hide && you.ro === 'H');
+  if (hide) { updateHideObjective(state,you,predicted); return; }
   if (!bomb) { $('act-bar').hidden = $('obj-hint').hidden = true; return; }
   display('score-t',state.score.T);
   display('score-ct',state.score.CT);
@@ -1833,11 +1957,13 @@ function updateHud() {
   const rem = state.closed ? 0 : Math.max(0,Math.ceil(Math.min(state.ends-state.t,scheduled)));
   display('clock',`${String(Math.floor(rem/60)).padStart(2,'0')}:${String(rem%60).padStart(2,'0')}`);
   $('clock').parentElement.classList.toggle('ending',rem <= 20);
-  display('round-label',state.mode === 'bomb' ? `ЗАКЛАДКА БОМБИ · РАУНД ${state.round}` : `DEATHMATCH · РАУНД ${state.round}`);
+  display('round-label',state.mode === 'bomb' ? `ЗАКЛАДКА БОМБИ · РАУНД ${state.round}` : state.mode === 'hide' ? `ХОВАНКИ · РАУНД ${state.round} · ${you.ro === 'S' ? 'ТИ ШУКАЧ' : 'ТИ ХОВАЄШСЯ'}` : `DEATHMATCH · РАУНД ${state.round}`);
   display('live-count',session.room ? `${state.p.length} / ${MAX_PLAYERS}${session.ping ? ` · ${Math.round(session.ping)} мс` : ''}` : `${state.p.length} гравців`);
   display('frags',you.k);
-  display('frag-target',`/${session.rules.frags}`);
-  display('deaths',you.d);
+  display('frag-target',state.mode === 'hide' ? '' : `/${session.rules.frags}`);
+  display('frags-label',state.mode === 'hide' ? 'ЗНАЙШОВ' : 'ФРАГИ');
+  display('deaths-label',state.mode === 'hide' ? 'ОЧКИ' : 'СМЕРТІ');
+  display('deaths',state.mode === 'hide' ? you.pts || 0 : you.d);
   const cash = tokenFormat.format(you.cash);
   display('match-cash',cash);
   display('pause-cash',cash);
@@ -1846,8 +1972,8 @@ function updateHud() {
   $('pause-stats').hidden = false;
 
   display('hp',you.hp);
-  $('health-card').classList.toggle('low',you.hp <= 30);
-  $('health-fill').style.setProperty('--fill',you.hp/100);
+  $('health-card').classList.toggle('low',you.hp <= (you.mh || 100)*.3);
+  $('health-fill').style.setProperty('--fill',you.hp/(you.mh || 100));
   const gun = WEAPONS[you.w];
   display('ammo',gun.melee ? '∞' : you.w === GRENADE_HAND ? you.stock[grenadeType] : you.a);
   display('capacity',gun.melee ? '' : you.w === GRENADE_HAND ? GRENADES[grenadeType].name : `/ ${you.res}`);
@@ -1878,9 +2004,10 @@ function updateHud() {
       author.textContent = e.from;
       const weaponName = document.createElement('span');
       weaponName.className = 'feed-weapon';
-      weaponName.textContent = e.w >= 0 ? WEAPONS[e.w].name : e.w === -2 ? 'Мегахлопавка' : GRENADES[0].name;
+      weaponName.textContent = e.w >= 0 ? (e.hide ? '🔍 '+WEAPONS[e.w].name : WEAPONS[e.w].name) : e.w === -2 ? 'Мегахлопавка' : e.w === -3 ? 'штраф' : GRENADES[0].name;
       const killer = state.p.find(p => p.id === e.fromId), dead = state.p.find(p => p.id === e.toId);
       if (killer?.team) author.className = `team-${killer.team}`;
+      if (e.hide) author.className = 'role-S';
       if (e.w >= 0) weaponName.style.color = `#${WEAPONS[e.w].color.toString(16).padStart(6,'0')}`;
       const victim = document.createElement('span');
       victim.textContent = e.to;
@@ -1904,6 +2031,10 @@ function updateHud() {
       display('down-detail',`Новий раунд за ${Math.max(1,Math.ceil(state.reset-state.t))} с`);
       const lead = board[0];
       display('down-title',lead && lead.k > 0 && lead.k !== board[1]?.k ? `Переможець · ${lead.n}` : 'Раунд завершено');
+    } else if (state.mode === 'hide') {
+      $('down-ad').hidden = true;
+      display('down-detail',`${you.ro === 'S' ? 'Повернешся шукачем' : 'Відродження'} за ${Math.max(1,Math.ceil(you.respawn-state.t))} с`);
+      display('down-title',session.lastFound === you.s ? 'Тебе знайшли' : 'Забагато хибних пострілів');
     } else {
       display('down-detail',`Відродження за ${Math.max(1,Math.ceil(you.respawn-state.t))} с`);
       display('down-title','Тебе зафрагали');
@@ -2025,7 +2156,8 @@ function renderAwards(state) {
   if (state.mode === 'bomb') {
     const win = state.score.T > state.score.CT ? 'Грінчі' : 'Варта';
     display('awards-kicker',`Перемога: ${win} · ${state.score.T} : ${state.score.CT}`);
-  } else display('awards-kicker',`Раунд ${state.round} завершено`);
+  } else if (state.mode === 'hide') display('awards-kicker',`Хованки · Ховаються ${state.score.H} : ${state.score.S} Шукачі`);
+  else display('awards-kicker',`Раунд ${state.round} завершено`);
   display('awards-title',board[0] ? `MVP · ${board[0].n}` : 'Підсумки');
   const portrait = (hero, name) => {
     const src = HEROES[hero]?.image;
@@ -2040,7 +2172,7 @@ function renderAwards(state) {
     const li = document.createElement('li');
     li.className = `place place-${i+1}`+(p.id === session.id ? ' you' : '');
     const name = document.createElement('b'); name.textContent = p.n;
-    const line = document.createElement('small'); line.textContent = `${p.k} фр. · ${p.d} см.`;
+    const line = document.createElement('small'); line.textContent = state.mode === 'hide' ? `${p.pts || 0} оч. · знайшов ${p.k}` : `${p.k} фр. · ${p.d} см.`;
     const step = document.createElement('i'); step.textContent = i+1;
     li.append(portrait(p.hero,p.n),name,line,step);
     return li;
@@ -2064,14 +2196,18 @@ function updateScore() {
   if (!session.state) return;
   const board = roundOrder(session.state);
   if (session.state.mode === 'bomb') board.sort((a,b) => (a.team === b.team ? 0 : a.team === 'T' ? -1 : 1) || b.k-a.k);
-  const key = JSON.stringify(board.map(p => [p.id,p.k,p.d,p.hp > 0]));
-  display('score-round',session.state.mode === 'bomb' ? `Грінчі ${session.state.score.T} : ${session.state.score.CT} Варта · до ${session.rules.rounds} перемог` : `Раунд ${session.state.round} · до ${session.rules.frags} фрагів`);
+  const hide = session.state.mode === 'hide';
+  const key = JSON.stringify(board.map(p => [p.id,p.k,p.d,p.hp > 0,p.ro,p.pts]));
+  display('score-col-k',hide ? 'Знайшов' : 'Фраги');
+  display('score-col-d',hide ? 'Очки' : 'Смерті');
+  if (hide) display('score-round',`Раунд ${session.state.round} з ${session.rules.rounds} · Ховаються ${session.state.score.H} : ${session.state.score.S} Шукачі`);
+  else display('score-round',session.state.mode === 'bomb' ? `Грінчі ${session.state.score.T} : ${session.state.score.CT} Варта · до ${session.rules.rounds} перемог` : `Раунд ${session.state.round} · до ${session.rules.frags} фрагів`);
   if (session.scoreKey === key) return;
   session.scoreKey = key;
   $('scores').replaceChildren(...board.map((p,index) => {
     const row = document.createElement('tr');
-    row.className = [p.id === session.id ? 'you' : '',p.team ? `team-${p.team}` : '',p.team && p.hp <= 0 ? 'dead' : ''].join(' ');
-    for (const value of [index+1,p.n,p.k,p.d]) {
+    row.className = [p.id === session.id ? 'you' : '',p.team ? `team-${p.team}` : '',hide ? `role-${p.ro}` : '',(p.team || hide) && p.hp <= 0 ? 'dead' : ''].join(' ');
+    for (const value of [index+1,hide ? `${p.ro === 'S' ? '🔍' : '🎁'} ${p.n}` : p.n,p.k,hide ? p.pts || 0 : p.d]) {
       const cell = document.createElement('td');
       cell.textContent = value;
       row.append(cell);
@@ -2104,7 +2240,9 @@ function renderMatch(dt) {
   if (current.combatNoteUntil < clock) $('combat-note').hidden = true;
   if (current.announceUntil < clock) $('announce').hidden = true;
   const canMove = !state.reset && !state.closed && you.hp > 0;
-  const frozen = state.mode === 'bomb' && (state.phase === 'freeze' || you.act > 0 || state.phase === 'over');
+  const frozen = state.mode === 'bomb' && (state.phase === 'freeze' || you.act > 0 || state.phase === 'over') ||
+    state.mode === 'hide' && you.ro === 'S' && state.phase === 'hide';
+  const hideMode = state.mode === 'hide';
   const moving = canMove && !frozen && Boolean(input.forward || input.side);
   if (current.simulation) {
     Object.assign(predicted,you);
@@ -2117,6 +2255,7 @@ function renderMatch(dt) {
     move(predicted,input,MAPS[current.map],dt);
     const lag = Math.min(.12,Math.max(0,clock-current.lastFrame+.04));
     const target = { ...you };
+    if (predicted.prop !== you.pr) { predicted.prop = you.pr; Object.assign(predicted,{ x:you.x,y:you.y,z:you.z }); }
     move(target,{ ...input,jump:false },MAPS[current.map],lag);
     const dist = Math.hypot(predicted.x-target.x,predicted.y-target.y,predicted.z-target.z);
     if (dist > 1.25) Object.assign(predicted,target);
@@ -2145,7 +2284,8 @@ function renderMatch(dt) {
     const selected = playerHero(p.hero,p.av);
     const avatarSrc = selected === 'custom' ? `${API}/api/avatar?id=${p.id}` : '';
     Object.assign(model,{ n:p.n,hp:p.hp,moving:stride,hero:selected,avatarSrc,crouch:p.c,shield:p.sh > state.t,team:p.team,
-      mate:bombMode && p.team === you.team, pitch:p.pitch, scoped:p.sc });
+      mate:bombMode && p.team === you.team || hideMode && p.ro === you.ro, pitch:p.pitch, scoped:p.sc, prop:p.pr ?? -1, ro:p.ro });
+    if (model.lastProp !== model.prop) { model.lastProp = model.prop; Object.assign(model,{ x:p.x,y:p.y,z:p.z }); }
     for (const axis of ['x','y','z']) model[axis] += (p[axis]-model[axis])*f;
     model.yaw += Math.atan2(Math.sin(p.yaw-model.yaw),Math.cos(p.yaw-model.yaw))*f;
     current.visuals.set(p.id,model);
@@ -2163,15 +2303,15 @@ function renderMatch(dt) {
   current.effects = current.effects.filter(e => clock-e.at < .67);
   const map3 = MAPS[current.map];
   // Third-person chase camera that pulls in when a wall is behind the player.
-  const chase = (p, viewYaw, viewPitch, eye) => {
+  const chase = (p, viewYaw, viewPitch, eye, extra = 0) => {
     const orbit = Math.max(-.6,Math.min(.5,viewPitch*.7));
     const look = direction(viewYaw,orbit);
     const head = [p.x,p.y+eye,p.z];
     const side = [Math.cos(viewYaw),0,Math.sin(viewYaw)];
-    let dist = 2.9;
+    let dist = 2.9+extra;
     // Keep a margin so the camera never ends up inside walls or roofs.
     while (dist > .6 && !lineOfSight(map3,head,head.map((v,i) => v-look[i]*(dist+.4)+side[i]*.5))) dist -= .3;
-    const at = head.map((v,i) => v-look[i]*dist+side[i]*.5*(dist/2.9));
+    const at = head.map((v,i) => v-look[i]*dist+side[i]*.5*Math.min(1,dist/2.9));
     return { x:at[0],y:at[1]+.15,z:at[2],yaw:viewYaw,pitch:viewPitch };
   };
   let camera, spectating = null;
@@ -2184,11 +2324,15 @@ function renderMatch(dt) {
     }
   }
   const viewPitch = Math.min(1.45,pitch+viewKick+(you.rc || 0)*.5);
-  const outside = thirdPerson && you.hp > 0;
+  // Hiders always watch themselves from behind, so a copy can be lined up with the real objects.
+  const hider = hideMode && you.ro === 'H';
+  const outside = (thirdPerson || hider) && you.hp > 0;
+  const shape = you.pr >= 0 ? propShape(map3,you.pr) : null;
+  if (!camera && outside && shape) camera = chase(predicted,yaw,viewPitch,Math.min(2.4,Math.max(1.1,shape.height*.75)),Math.max(shape.w,shape.d)*.6);
   if (!camera) camera = outside ? chase(predicted,yaw,viewPitch,eyeLevel) :
     firstPerson(predicted,yaw,viewPitch-(you.hp > 0 ? 0 : .15),clock,moving,eyeLevel-landDip);
   const drawn = outside ? [...otherPlayers,{ id:current.id,n:you.n,x:predicted.x,y:predicted.y,z:predicted.z,yaw,hp:you.hp,
-    moving,hero:playerHero(you.hero,you.av),avatarSrc:you.av && hero === 'custom' ? avatar : '',crouch:predicted.crouch,team:you.team,self:true }] : otherPlayers;
+    moving,hero:playerHero(you.hero,you.av),avatarSrc:you.av && hero === 'custom' ? avatar : '',crouch:predicted.crouch,team:you.team,self:true,prop:you.pr ?? -1 }] : otherPlayers;
   // The bomb: on a carrier's back, dropped, or planted with a faster blink as time runs out.
   let bombView = null;
   if (bombMode && state.bomb) {
@@ -2210,13 +2354,13 @@ function renderMatch(dt) {
   if (scoped && (!WEAPONS[you.w]?.scope || you.hp <= 0 || you.reload || outside || spectating || you.w !== weapon)) scoped = 0;
   if (scoped) camera.fov = WEAPONS[you.w]?.scope?.[scoped-1] || .5;
   $('scope').hidden = !scoped || (WEAPONS[you.w]?.scope?.[0] || 1) > .6;
-  $('crosshair').hidden = scoped;
+  $('crosshair').hidden = scoped || (hideMode && you.ro === 'S' && state.phase === 'hide');
   const markers = renderer.render({ mapId:current.map,camera,stamp:clock,players:drawn,grenades:state.n,items,bomb:bombView,rockets:state.rk || [],smokes:(state.sm || []).map(sm => ({ ...sm,t:state.t-sm.born })),drops:state.dr || [],
     effects:current.effects.map(e=>({ ...e,age:clock-e.at })),names:active || Boolean(spectating),
     hand:canMove && !outside && !scoped ? { id:current.id,hero:you.hero,weapon:you.w,kick:Math.max(0,1-(clock-kickAt)*9),moving,
       reload:you.reload ? Math.min(1,Math.max(0,1-(you.reload-state.t)/1.25)) : 0,
       raise:Math.min(1,(clock-switchAt)/.3), throw:throwT > 0 && throwT < 1 ? throwT : 0, grenade:grenadeType } : undefined })
-    .filter(p => !bombMode || p.mate);
+    .filter(p => !(bombMode || hideMode) || p.mate);
   updateObjective(state,you,predicted,spectating);
   $('spectate-note').hidden = !spectating;
   if (spectating) display('spectate-note',`Спостерігаєш за ${spectating.n} · ЛКМ — наступний`);
@@ -2268,15 +2412,16 @@ function renderMatch(dt) {
 // ---- Radar: top-down map with sites, teammates and the bomb. ----
 const radarCache = new Map();
 let radarAt = 0;
-function radarBase(mapId) {
-  if (radarCache.has(mapId)) return radarCache.get(mapId);
+function radarBase(mapId, noSites = false) {
+  const cacheKey = mapId+(noSites ? ':plain' : '');
+  if (radarCache.has(cacheKey)) return radarCache.get(cacheKey);
   const m = MAPS[mapId], size = 168, k = size/(m.size*2);
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const g = c.getContext('2d');
   g.fillStyle = 'rgba(22,34,48,.82)';
   g.fillRect(0,0,size,size);
-  for (const [key,[x,z,w,d]] of Object.entries(m.sites || {})) {
+  for (const [key,[x,z,w,d]] of Object.entries(noSites ? {} : m.sites || {})) {
     g.fillStyle = 'rgba(255,207,90,.22)';
     g.fillRect((x-w/2+m.size)*k,(z-d/2+m.size)*k,w*k,d*k);
     g.fillStyle = '#ffcf5a'; g.font = 'bold 16px Arial'; g.textAlign = 'center'; g.textBaseline = 'middle';
@@ -2288,19 +2433,31 @@ function radarBase(mapId) {
     g.fillRect((b.x-b.w/2+m.size)*k,(b.z-b.d/2+m.size)*k,b.w*k,b.d*k);
   }
   const base = { c, k, size, half:m.size };
-  radarCache.set(mapId,base);
+  radarCache.set(cacheKey,base);
   return base;
 }
 function drawRadar(state, you, predicted, others) {
   if (clock-radarAt < .1) return;
   radarAt = clock;
   const canvas = $('radar');
-  const base = radarBase(session.map);
+  const base = radarBase(session.map,state.mode !== 'bomb');
   const g = canvas.getContext('2d');
   g.clearRect(0,0,canvas.width,canvas.height);
   g.drawImage(base.c,0,0);
   const at = (x,z) => [(x+base.half)*base.k,(z+base.half)*base.k];
   const dot = (x,z,color,r=3) => { const [px,pz] = at(x,z); g.fillStyle = color; g.beginPath(); g.arc(px,pz,r,0,Math.PI*2); g.fill(); };
+  if (state.mode === 'hide') {
+    // Teammates only: hiders see hiders (to spread out), seekers see seekers. Never the other side.
+    for (const p of others) if (p.hp > 0 && p.ro === you.ro) dot(p.x,p.z,p.ro === 'H' ? '#38e2a2' : '#ff4f8b');
+    if (you.ro === 'H' && state.phase === 'hide' && state.base) { const [bx,bz] = at(state.base[0],state.base[1]); g.strokeStyle = '#ff4f8b'; g.lineWidth = 2; g.beginPath(); g.arc(bx,bz,9,0,Math.PI*2); g.stroke(); }
+    for (let i=hidePings.length-1;i>=0;i--) {
+      const ping = hidePings[i], age = clock-ping.at;
+      if (age > 4) { hidePings.splice(i,1); continue; }
+      const [qx,qz] = at(ping.x,ping.z);
+      g.strokeStyle = `rgba(255,210,63,${1-age/4})`; g.lineWidth = 2;
+      g.beginPath(); g.arc(qx,qz,5+age*4,0,Math.PI*2); g.stroke();
+    }
+  }
   if (state.mode === 'bomb') {
     for (const p of others) if (p.hp > 0 && p.team === you.team) dot(p.x,p.z,p.team === 'T' ? '#ff8b7c' : '#8fd0ff');
     const b = state.bomb;

@@ -515,6 +515,72 @@ function drift(mesh, x, z, r, h, rnd) {
 
 const GARLANDS = [[-14,-13,14,-13,4.84,1.12,34],[-14,11,14,11,4.84,1.38,32],[-14,-13,-14,11,4.84,.78,27],[14,-13,14,11,4.84,.87,27]];
 
+// One map object: shared by the map mesh and by hiders disguised as a copy of it.
+function solidPiece(mesh, b, i, id, rnd, map) {
+  if (b.kind === 'deck' || b.kind === 'step') mesh.paint(b.material === 'wood' ? PLANK : PANEL,() => {
+    const wood=b.material==='wood', neon=b.material==='neon';
+    const structure=wood?0x92533a:neon?0x473b75:0x38566a;
+    const stripe=wood?0xefb769:neon?0x88efff:0xffbb47;
+    mesh.box(b.x,b.base,b.z,b.w,b.h-b.base,b.d,structure);
+    mesh.box(b.x,b.h-.055,b.z,b.w,.055,b.d,wood?0xbf8055:neon?0x7366a3:0x80949d);
+    mesh.with(GLOW,() => {
+      if (b.alongX) mesh.box(b.x,b.h-.045,b.z+b.d/2,b.w,.04,.04,stripe);
+      else mesh.box(b.x+b.w/2,b.h-.045,b.z,.04,.04,b.d,stripe);
+    });
+    if (b.kind==='deck') {
+      const length=b.alongX?b.w:b.d;
+      for(let t=-length/2+.13;t<length/2;t+=wood?.44:.85) {
+        mesh.box(b.x+(b.alongX?t:0),b.h,b.z+(b.alongX?0:t),b.alongX?.025:b.w,.009,b.alongX?b.d:.025,structure);
+      }
+      if (neon) {
+        lights(mesh,b.x-b.w/2,b.z-b.d/2,b.x-b.w/2,b.z+b.d/2,b.h-.3,16,.12);
+        mesh.lamps.push([b.x,b.base-.4,b.z,.5,.85,1,6]);
+      }
+      if (b.base) {
+        // Railings on raised walkways.
+        for (const s of [-1,1]) {
+          const rx = b.alongX ? b.x : b.x+s*(b.w/2-.04), rz = b.alongX ? b.z+s*(b.d/2-.04) : b.z;
+          mesh.box(rx,b.h+.86,rz,b.alongX?b.w:.06,.06,b.alongX?.06:b.d,stripe);
+          for (let t=-length/2+.2;t<length/2;t+=1.1) mesh.box(rx+(b.alongX?t:0),b.h,rz+(b.alongX?0:t),.05,.88,.05,structure);
+        }
+      }
+    }
+  });
+  if (b.kind==='speaker') {
+    mesh.box(b.x,1.35,b.z,b.w,b.h-1.35,b.d,0x342c3d);
+    for (const y of [1.61,2.28]) {
+      mesh.box(b.x,y,b.z+.51,.70,.56,.03,0x131b2b);
+      mesh.box(b.x,y+.14,b.z+.54,.34,.28,.02,0xcd996c);
+    }
+  }
+  if (b.kind === 'tree') mesh.paint(NEEDLES,() => tree(mesh));
+  if (b.kind === 'stall') mesh.paint(PLANK,() => stall(mesh,b,i));
+  if (b.kind === 'train') mesh.paint(PANEL,() => train(mesh,b,i,id === 'portal'));
+  if (b.kind === 'portal') portal(mesh,b);
+  if (b.kind === 'snowman') mesh.paint(SNOWY,() => snowman(mesh,b,i));
+  if (b.kind === 'board') mesh.paint(PLANK,() => rinkBoard(mesh,b));
+  if (b.kind === 'sculpture') mesh.paint(ICE,() => sculpture(mesh,b,i));
+  if (b.kind === 'pine') mesh.paint(NEEDLES,() => pine(mesh,b));
+  if (b.kind === 'bench') mesh.paint(PLANK,() => bench(mesh,b));
+  if (b.kind === 'lamp') lampPost(mesh,b.x,b.z);
+  if (b.kind === 'wall') rowHouses(mesh,b,rnd,map.size-1);
+  if (b.kind === 'house') {
+    cottage(mesh,b.x,b.z,b.w,b.d,b.h,rnd,{ ends:true });
+    lights(mesh,b.x-b.w/2,b.z+b.d/2+.05,b.x+b.w/2,b.z+b.d/2+.05,b.h-.4,Math.round(b.w*1.6),.25);
+    lights(mesh,b.x-b.w/2,b.z-b.d/2-.05,b.x+b.w/2,b.z-b.d/2-.05,b.h-.4,Math.round(b.w*1.6),.25);
+  }
+  if (b.kind === 'gifts') mesh.paint(PAPER,() => {
+    const { x, z, w, d, h } = b;
+    gift(mesh,x,0,z,w,h*.58,d,i%2?0x358682:0xa84959,i%2?0xffc97e:0xf0a692);
+    gift(mesh,x-w*.14,h*.62,z,w*.56,h*.31,d*.62,i%2?0xb85966:0x506a9b,0xffcd76);
+  });
+  if (b.kind === 'arch') {
+    mesh.paint(STONE,() => mesh.box(b.x,0,b.z,b.w,b.h,b.d,0x6f7f7a));
+    mesh.box(b.x,b.h,b.z,b.w+.2,.14,b.d+.1,SNOW);
+    lights(mesh,b.x-b.w/2,b.z+.83,b.x+b.w/2,b.z+.83,b.h-.1,12,.26);
+  }
+}
+
 function mapMesh(id) {
   const map = MAPS[id];
   const mesh = new Mesh();
@@ -571,68 +637,7 @@ function mapMesh(id) {
       const sx = rnd() < .5 ? -1 : 1, sz = rnd() < .5 ? -1 : 1;
       drift(mesh,b.x+sx*b.w/2,b.z+sz*b.d/2,.5+rnd()*.5,.18+rnd()*.14,rnd);
     }
-    if (b.kind === 'deck' || b.kind === 'step') mesh.paint(b.material === 'wood' ? PLANK : PANEL,() => {
-      const wood=b.material==='wood', neon=b.material==='neon';
-      const structure=wood?0x92533a:neon?0x473b75:0x38566a;
-      const stripe=wood?0xefb769:neon?0x88efff:0xffbb47;
-      mesh.box(b.x,b.base,b.z,b.w,b.h-b.base,b.d,structure);
-      mesh.box(b.x,b.h-.055,b.z,b.w,.055,b.d,wood?0xbf8055:neon?0x7366a3:0x80949d);
-      mesh.with(GLOW,() => {
-        if (b.alongX) mesh.box(b.x,b.h-.045,b.z+b.d/2,b.w,.04,.04,stripe);
-        else mesh.box(b.x+b.w/2,b.h-.045,b.z,.04,.04,b.d,stripe);
-      });
-      if (b.kind==='deck') {
-        const length=b.alongX?b.w:b.d;
-        for(let t=-length/2+.13;t<length/2;t+=wood?.44:.85) {
-          mesh.box(b.x+(b.alongX?t:0),b.h,b.z+(b.alongX?0:t),b.alongX?.025:b.w,.009,b.alongX?b.d:.025,structure);
-        }
-        if (neon) {
-          lights(mesh,b.x-b.w/2,b.z-b.d/2,b.x-b.w/2,b.z+b.d/2,b.h-.3,16,.12);
-          mesh.lamps.push([b.x,b.base-.4,b.z,.5,.85,1,6]);
-        }
-        if (b.base) {
-          // Railings on raised walkways.
-          for (const s of [-1,1]) {
-            const rx = b.alongX ? b.x : b.x+s*(b.w/2-.04), rz = b.alongX ? b.z+s*(b.d/2-.04) : b.z;
-            mesh.box(rx,b.h+.86,rz,b.alongX?b.w:.06,.06,b.alongX?.06:b.d,stripe);
-            for (let t=-length/2+.2;t<length/2;t+=1.1) mesh.box(rx+(b.alongX?t:0),b.h,rz+(b.alongX?0:t),.05,.88,.05,structure);
-          }
-        }
-      }
-    });
-    if (b.kind==='speaker') {
-      mesh.box(b.x,1.35,b.z,b.w,b.h-1.35,b.d,0x342c3d);
-      for (const y of [1.61,2.28]) {
-        mesh.box(b.x,y,b.z+.51,.70,.56,.03,0x131b2b);
-        mesh.box(b.x,y+.14,b.z+.54,.34,.28,.02,0xcd996c);
-      }
-    }
-    if (b.kind === 'tree') mesh.paint(NEEDLES,() => tree(mesh));
-    if (b.kind === 'stall') mesh.paint(PLANK,() => stall(mesh,b,i));
-    if (b.kind === 'train') mesh.paint(PANEL,() => train(mesh,b,i,id === 'portal'));
-    if (b.kind === 'portal') portal(mesh,b);
-    if (b.kind === 'snowman') mesh.paint(SNOWY,() => snowman(mesh,b,i));
-    if (b.kind === 'board') mesh.paint(PLANK,() => rinkBoard(mesh,b));
-    if (b.kind === 'sculpture') mesh.paint(ICE,() => sculpture(mesh,b,i));
-    if (b.kind === 'pine') mesh.paint(NEEDLES,() => pine(mesh,b));
-    if (b.kind === 'bench') mesh.paint(PLANK,() => bench(mesh,b));
-    if (b.kind === 'lamp') lampPost(mesh,b.x,b.z);
-    if (b.kind === 'wall') rowHouses(mesh,b,rnd,map.size-1);
-    if (b.kind === 'house') {
-      cottage(mesh,b.x,b.z,b.w,b.d,b.h,rnd,{ ends:true });
-      lights(mesh,b.x-b.w/2,b.z+b.d/2+.05,b.x+b.w/2,b.z+b.d/2+.05,b.h-.4,Math.round(b.w*1.6),.25);
-      lights(mesh,b.x-b.w/2,b.z-b.d/2-.05,b.x+b.w/2,b.z-b.d/2-.05,b.h-.4,Math.round(b.w*1.6),.25);
-    }
-    if (b.kind === 'gifts') mesh.paint(PAPER,() => {
-      const { x, z, w, d, h } = b;
-      gift(mesh,x,0,z,w,h*.58,d,i%2?0x358682:0xa84959,i%2?0xffc97e:0xf0a692);
-      gift(mesh,x-w*.14,h*.62,z,w*.56,h*.31,d*.62,i%2?0xb85966:0x506a9b,0xffcd76);
-    });
-    if (b.kind === 'arch') {
-      mesh.paint(STONE,() => mesh.box(b.x,0,b.z,b.w,b.h,b.d,0x6f7f7a));
-      mesh.box(b.x,b.h,b.z,b.w+.2,.14,b.d+.1,SNOW);
-      lights(mesh,b.x-b.w/2,b.z+.83,b.x+b.w/2,b.z+.83,b.h-.1,12,.26);
-    }
+    solidPiece(mesh,b,i,id,rnd,map);
   }
   if (id==='square') {
     lights(mesh,-7*k-2,-13*k-2,-7*k+2,-13*k-2,3.78,12,.23);
@@ -665,6 +670,19 @@ function mapMesh(id) {
     mesh.taper(x,h*.42,z,h*.22,.02,h*.58,0xc9dbe0,6);
   }
   return mesh;
+}
+
+// Hide and seek: a disguised hider is drawn as a copy of a map object, built at the origin.
+const propPieces = new Map();
+function propPiece(mapId, index) {
+  const key = mapId+':'+index;
+  if (propPieces.has(key)) return propPieces.get(key);
+  const map = MAPS[mapId], b = map.solids[index];
+  const mesh = new Mesh();
+  solidPiece(mesh,{ ...b, x:0, z:0 },index,mapId,rng(index+1),map);
+  const piece = { vertices:new Float32Array(mesh.vertices), bulbs:mesh.bulbs, lamps:mesh.lamps, w:b.w, d:b.d, h:b.h };
+  propPieces.set(key,piece);
+  return piece;
 }
 
 // Map geometry is built once per page and shared by every renderer.
@@ -1465,6 +1483,7 @@ export class Renderer {
     this.signs = new Map();
     this.maps = new Map();
     this.skies = new Map();
+    this.propBuffers = new Map();
     const derivatives = Boolean(gl.getExtension('OES_standard_derivatives'));
     const program = gl.createProgram();
     for (const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,(derivatives ? '#define DERIVATIVES\n' : '')+fragment]]) {
@@ -1781,7 +1800,8 @@ export class Renderer {
       }
     }
     dynamic.forEach(l => { l.priority = 0; });
-    const stat = profile ? [[1.6,2.6,2.6,1,.82,.6,7],[-2.2,1.6,-1,.45,.6,1,6]] : data.lamps;
+    const propLamps = profile ? [] : players.filter(p => p.hp > 0 && p.prop >= 0).flatMap(p => propPiece(mapId,p.prop).lamps.map(l => [p.x+l[0],p.y+l[1],p.z+l[2],...l.slice(3)]));
+    const stat = profile ? [[1.6,2.6,2.6,1,.82,.6,7],[-2.2,1.6,-1,.45,.6,1,6]] : [...propLamps,...data.lamps];
     stat.forEach(l => { l.priority = 1; });
     this.uploadLights([...dynamic.slice(0,4),...stat],camera);
 
@@ -1892,6 +1912,12 @@ export class Renderer {
     }
     for (const p of players) {
       if (p.hp <= 0) continue;
+      if (p.prop >= 0) {
+        const piece = propPiece(mapId,p.prop);
+        shadow.blot(p.x,p.y+.066,p.z,piece.w+.9,piece.d+.9,[.5,0,0]);
+        for (const [bx,by,bz,color,size] of piece.bulbs) glow.sprite([p.x+bx,p.y+by,p.z+bz],size*1.25,tint(color,size > 1 ? .34 : .5),right,up);
+        continue;
+      }
       if (HEROES[p.hero]?.model) this.loadModel(p.hero);
       if (!this.models.has(p.hero)) character(mesh,p,stamp);
       shadow.blot(p.x,p.y+.066,p.z,1.05,1.05,[.55,0,0]);
@@ -1992,13 +2018,22 @@ export class Renderer {
       for (const [bx,by,bz,color,size] of data.bulbs) if (size > 1) glow.sprite([bx,by,bz],size*1.25,tint(color,.34),right,up);
     }
     this.draw(mesh);
+    for (const p of players) {
+      if (p.hp <= 0 || !(p.prop >= 0)) continue;
+      const key = mapId+':'+p.prop;
+      if (!this.propBuffers.has(key)) this.propBuffers.set(key,this.buffer({ vertices:propPiece(mapId,p.prop).vertices }));
+      gl.uniformMatrix4fv(this.uniform.uModel,false,T(p.x,p.y,p.z));
+      this.draw(this.propBuffers.get(key));
+    }
+    gl.uniformMatrix4fv(this.uniform.uModel,false,IDENTITY);
     const facing = direction(yaw,pitch);
     for (const p of players) {
+      if (p.prop >= 0) continue;
       const model = this.models.get(p.hero);
       if (model && p.hp > 0 && (p.x-x)*facing[0]+(p.z-z)*facing[2]>-.85) this.drawModel(model,p,stamp);
     }
     for (const p of players) {
-      if (p.hp <= 0 || !p.avatarSrc) continue;
+      if (p.hp <= 0 || !p.avatarSrc || p.prop >= 0) continue;
       const { texture } = this.image(p.avatarSrc);
       if (!texture) continue;
       const side = basis(p.yaw,0).right;
@@ -2067,7 +2102,7 @@ export class Renderer {
     const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
     const zoom = 1/Math.tan(lens/2);
     return players.flatMap(p => {
-      if (p.hp<=0 || p.self) return [];
+      if (p.hp<=0 || p.self || p.prop >= 0) return [];
       const delta = [p.x-x,p.y+(p.crouch ? 1.75 : 2.31)-y,p.z-z];
       const depth = dot(delta,vectors.forward);
       if (depth<1.6 || depth>13) return [];

@@ -37,7 +37,7 @@
 
     <div class="setup">
       <section class="arenas" aria-labelledby="maps-title">
-        <div class="section-head"><h2 id="maps-title">Арени</h2><span>Усі карти: deathmatch і закладка бомби</span></div>
+        <div class="section-head"><h2 id="maps-title">Арени</h2><span>Усі карти: deathmatch, бомба й хованки</span></div>
         <div class="cards" role="group" aria-label="Вибір арени">
           <button class="arena featured selected mega-card" data-map="mega" type="button" aria-pressed="true">
             <div class="arena-art art-city art-mega"><span class="arena-check" aria-hidden="true">✓</span><span class="arena-new">Велика карта</span></div>
@@ -80,8 +80,9 @@
           <details class="room-settings" id="room-settings">
             <summary>Правила матчу <span id="settings-preview">5 хв · 20 фрагів</span></summary>
             <div class="rule-grid">
-              <label class="field mode-field" for="game-mode"><span>Режим</span><select id="game-mode"><option value="dm">Deathmatch · кожен сам за себе</option><option value="bomb">Закладка бомби · Грінчі проти Варти</option></select></label>
-              <label class="field bomb-only" for="round-wins" hidden><span>Перемог для виграшу матчу</span><input id="round-wins" type="number" min="3" max="16" value="8" inputmode="numeric" required></label>
+              <label class="field mode-field" for="game-mode"><span>Режим</span><select id="game-mode"><option value="dm">Deathmatch · кожен сам за себе</option><option value="bomb">Закладка бомби · Грінчі проти Варти</option><option value="hide">Хованки · стань предметом або шукай</option></select></label>
+              <p id="hide-note" class="hide-note" hidden>Третина гравців шукає, решта за 30 секунд перетворюється на подарунки, сніговиків і ялинки (E). Знайдений переходить до шукачів. Постріл у справжній предмет коштує шукачу 5 HP, а кожні 30 секунд схованки дзвенять.</p>
+              <label class="field bomb-only" for="round-wins" hidden><span id="round-wins-label">Перемог для виграшу матчу</span><input id="round-wins" type="number" min="3" max="16" value="8" inputmode="numeric" required></label>
               <label class="field dm-only" for="round-minutes"><span>Хвилин за раунд</span><input id="round-minutes" type="number" min="1" max="45" value="5" inputmode="numeric" required></label>
               <label class="field dm-only" for="round-frags"><span>Ліміт фрагів</span><input id="round-frags" type="number" min="5" max="100" value="20" inputmode="numeric" required></label>
               <label class="field" for="room-bots"><span>Ботів у матчі</span><input id="room-bots" type="number" min="0" max="8" value="0" inputmode="numeric" required></label>
@@ -108,7 +109,7 @@
         <div class="match-label"><div class="mark">❄</div><div><b id="match-map"></b><small id="round-label">DEATHMATCH · РАУНД 1</small></div></div>
         <div class="match-overview">
           <div class="match-clock"><span class="clock-icon" aria-hidden="true">◷</span><strong id="clock">05:00</strong><small id="live-count"></small></div>
-          <div class="match-stats"><span>ФРАГИ <b id="frags">0</b><span id="frag-target">/20</span></span><span>СМЕРТІ <b id="deaths">0</b></span></div>
+          <div class="match-stats"><span><span id="frags-label">ФРАГИ</span> <b id="frags">0</b><span id="frag-target">/20</span></span><span><span id="deaths-label">СМЕРТІ</span> <b id="deaths">0</b></span></div>
         </div>
         <div id="feed" class="feed"></div>
         <div id="chat-log" class="chat-log" aria-live="polite"></div>
@@ -122,7 +123,7 @@
       <div id="crosshair" class="crosshair"><i></i><i></i><i></i><i></i><b></b></div>
       <div id="damage-dir" class="damage-dir"></div>
       <div id="announce" class="announce" hidden></div>
-      <div id="team-bar" class="team-bar" hidden><span class="t-side"><b id="score-t">0</b><small>ГРІНЧІ</small><i id="alive-t"></i></span><span class="phase"><strong id="phase-clock">0:00</strong><small id="phase-label"></small></span><span class="ct-side"><b id="score-ct">0</b><small>ВАРТА</small><i id="alive-ct"></i></span></div>
+      <div id="team-bar" class="team-bar" hidden><span class="t-side"><b id="score-t">0</b><small id="side-t">ГРІНЧІ</small><i id="alive-t"></i></span><span class="phase"><strong id="phase-clock">0:00</strong><small id="phase-label"></small></span><span class="ct-side"><b id="score-ct">0</b><small id="side-ct">ВАРТА</small><i id="alive-ct"></i></span></div>
       <div id="act-bar" class="act-bar" hidden><small id="act-label"></small><i><b id="act-fill"></b></i></div>
       <p id="obj-hint" class="obj-hint" hidden></p>
       <p id="resume-hint" class="resume-hint" hidden>Клацни мишею, щоб повернутися в бій</p>
@@ -130,6 +131,7 @@
       <p id="shield-note" class="shield-note" hidden>Захист після відродження · стріляй, щоб зняти</p>
       <div id="hit-wash" class="hit-wash"></div>
       <div id="flash-wash" class="flash-wash"></div>
+      <div id="blindfold" class="blindfold" hidden><small>Ти шукач</small><strong id="blind-left">30</strong><b>Заплющ очі, поки інші ховаються</b><span>Потім шукай предмети, яких тут не було. Постріл у справжній подарунок забирає 5 HP.</span></div>
       <div id="ice-wash" class="ice-wash"></div>
       <div id="down" class="round-message" hidden><strong id="down-title"></strong><small id="down-detail"></small><p id="down-ad" class="down-ad" hidden></p></div>
       <section id="awards" class="awards" hidden aria-live="polite">
@@ -153,7 +155,7 @@
         <div class="hud-center">
           <p id="combat-note" class="combat-note" hidden></p>
           <ol id="weapon-slots" class="weapon-slots"></ol>
-          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span class="bomb-key"><kbd>M</kbd> Команда</span><span><kbd>R</kbd> Перезарядити</span><span><kbd>G</kbd> Викинути</span><span><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
+          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span class="bomb-key"><kbd>M</kbd> Команда</span><span class="hide-key" hidden><kbd>E</kbd> Стати предметом</span><span class="gun-key"><kbd>R</kbd> Перезарядити</span><span class="gun-key"><kbd>G</kbd> Викинути</span><span class="gun-key"><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
         </div>
         <div class="hud-loadout">
           <div class="hud-card ammo" id="ammo-card">
@@ -172,7 +174,7 @@
     </div>
     <div id="score" class="score" hidden>
       <div class="score-head"><h2>Рахунок</h2><span id="score-round"></span></div>
-      <table><thead><tr><th scope="col">#</th><th scope="col">Гравець</th><th scope="col">Фраги</th><th scope="col">Смерті</th></tr></thead><tbody id="scores"></tbody></table>
+      <table><thead><tr><th scope="col">#</th><th scope="col">Гравець</th><th scope="col" id="score-col-k">Фраги</th><th scope="col" id="score-col-d">Смерті</th></tr></thead><tbody id="scores"></tbody></table>
     </div>
     <div id="pause" class="pause">
       <section class="pause-card" aria-label="Меню матчу">
@@ -263,6 +265,7 @@
       <div><dt>Вигляд від третьої особи</dt><dd><kbd>V</kbd></dd></div>
       <div><dt>Рахунок / пауза</dt><dd><kbd>Tab</kbd> <kbd>Esc</kbd></dd></div>
       <div><dt>Змінити команду (бомба)</dt><dd><kbd>M</kbd></dd></div>
+      <div><dt>Хованки: стати предметом, на який дивишся</dt><dd><kbd>E</kbd></dd></div>
       <div><dt>Радіокоманди</dt><dd><kbd>Z</kbd> <kbd>X</kbd></dd></div>
     </dl>
     <label class="quality-row" for="quality">Якість графіки <select id="quality"><option value="high">Висока · світло й сяйво</option><option value="low">Швидка · для слабких ПК</option></select></label>

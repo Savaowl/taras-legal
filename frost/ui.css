@@ -290,3 +290,28 @@ dialog.buy-menu[open],#shop.buy-menu[open]{display:grid}
 .quality-row,.audio-settings,.audio-upload{background:var(--well)!important;border:2px solid rgba(255,255,255,.14)!important;border-radius:var(--r-md)!important}
 .quality-row select,.audio-settings select{background:var(--panel-b)!important;color:#fff!important;border:2px solid var(--edge)!important;border-radius:10px!important;font-weight:800}
 input[type=range]{accent-color:var(--sun)}
+
+/* ---------- Hide and seek ---------- */
+.hide-note{margin:8px 0 0;padding:10px 12px;border-radius:var(--r-sm);background:rgba(56,226,162,.12);border:2px solid rgba(56,226,162,.45);color:#e6fff5;font-size:.84rem;font-weight:700;line-height:1.45}
+.team-bar.hide .t-side{background:linear-gradient(180deg,#7af2c4,var(--mint))!important;color:var(--edge)}
+.team-bar.hide .t-side b,.team-bar.hide .t-side small,.team-bar.hide .t-side i{color:var(--edge);text-shadow:none}
+.team-bar.hide .ct-side{background:linear-gradient(180deg,#ff77a6,var(--candy))!important}
+.blindfold{position:absolute;inset:0;z-index:6;display:grid;place-content:center;justify-items:center;gap:10px;text-align:center;padding:24px;
+  background:radial-gradient(circle at 50% 45%,rgba(42,17,114,.92),rgba(10,4,30,.99) 70%);color:#fff;pointer-events:none}
+.blindfold[hidden]{display:none}
+.blindfold small{padding:4px 14px;border-radius:999px;border:3px solid var(--edge);background:var(--candy);font-size:1rem;font-weight:1000;box-shadow:0 3px 0 var(--edge)}
+.blindfold strong{font-size:min(28vw,180px);line-height:1;font-weight:1000;color:var(--sun);text-shadow:0 8px 0 var(--edge);-webkit-text-stroke:4px var(--edge);paint-order:stroke fill;font-variant-numeric:tabular-nums}
+.blindfold b{font-size:1.6rem;font-weight:1000;text-shadow:0 3px 0 var(--edge)}
+.blindfold span{max-width:42ch;color:var(--muted);font-weight:700}
+.hider .hud-loadout,.hider .weapon-slots,.hide-mode .wallet,.hide-mode .grenade-card{display:none!important}
+.role-S{color:#ff8ab2}.role-H{color:var(--mint)}
+.score tr.role-H td:nth-child(2){color:var(--mint)}
+.score tr.role-S td:nth-child(2){color:#ff8ab2}
+.score tr.dead{opacity:.5}
+.announce b.team-H{color:var(--mint)}.announce b.team-S{color:#ff8ab2}
+.team-bar.hide small{font-size:.62rem;letter-spacing:0}
+.hider .gun-key{display:none!important}
+.team-bar.hide>span.t-side,.team-bar.hide>span.ct-side{min-width:92px;width:auto;padding-inline:10px}
+.blindfold{background:radial-gradient(circle at 50% 45%,#2a1172,#0a041e 70%)}
+.hide-mode .match-overview{display:none}
+.hide-note{grid-column:1/-1}
