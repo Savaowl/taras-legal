@@ -499,6 +499,10 @@ export const SHIELD = 2.5;
 export const ARCADE = { run:6.6, grip:72, air:30, jump:7.4, gravity:17.5, hop:1.07, hopCap:1.3, mantle:.62 };
 // Party tuning: guns deal 60% of CS damage, so fights last ~1.7x longer. The AWP still kills with one body shot.
 export const TOUGHNESS = .6;
+// Head multipliers are halved above x1 (x4 becomes x2.5) and the head box is a bit smaller,
+// so a rifle needs two clean headshots instead of one. Snipers still one-tap the head.
+export const HEADSHOT = .5;
+export const headMul = w => 1 + (w.head - 1)*HEADSHOT;
 export const DEFAULT_RULES = Object.freeze({ minutes:5, frags:20, closes:0, bots:0, skill:1, mode:'dm', rounds:8 });
 export const MODES = { dm:'Deathmatch', bomb:'Закладка бомби' };
 export const TEAMS = { T:{ name:'Грінчі', color:'#ff7a6b' }, CT:{ name:'Святкова варта', color:'#79c7ff' } };
@@ -1093,7 +1097,7 @@ export class Match {
           target = other;
           length = hit;
           const y = origin[1]+ray[1]*hit;
-          zone = y > top-.33 ? 'head' : y < other.y+(other.crouch ? .5 : .78) ? 'legs' : 'body';
+          zone = y > top-.27 ? 'head' : y < other.y+(other.crouch ? .5 : .78) ? 'legs' : 'body';
         }
       }
       ends.push(origin.map((v, i) => v + ray[i] * length));
@@ -1102,7 +1106,7 @@ export class Match {
       if (target) {
         const falloff = length > w.range*.5 ? 1-.3*(length-w.range*.5)/(w.range*.5) : 1;
         const entry = damage.get(target) || { amount:0, zone:'legs' };
-        entry.amount += w.damage*(w.damage >= 100 ? 1 : TOUGHNESS)*falloff*(zone === 'head' ? w.head : zone === 'legs' ? .75 : 1);
+        entry.amount += w.damage*(w.damage >= 100 ? 1 : TOUGHNESS)*falloff*(zone === 'head' ? headMul(w) : zone === 'legs' ? .75 : 1);
         if (zone === 'head' || (zone === 'body' && entry.zone === 'legs')) entry.zone = zone;
         damage.set(target,entry);
       }
