@@ -1095,17 +1095,19 @@ function building(mesh, x, z, w, d, h, rnd) {
 
 function drift(mesh, x, z, r, h, rnd) {
   const surface = mesh.surface; mesh.surface = SNOWY;
-  const sides = 7;
-  const ring = Array.from({ length:sides }, (_,i) => {
-    const a = i*TAU/sides + rnd();
-    const k = .75 + rnd()*.4;
-    return [x+Math.cos(a)*r*k, .04, z+Math.sin(a)*r*k*.8];
+  // A smooth, wind-shaped dome: wavy outline, three rings rising to a soft crest.
+  const sides = 14, p1 = rnd()*TAU, p2 = rnd()*TAU, lean = (rnd()-.5)*.3;
+  const shape = a => .82+.2*Math.sin(a*2+p1)+.1*Math.sin(a*3+p2);
+  const ring = (k, h2, lift) => Array.from({ length:sides }, (_,i) => {
+    const a = i*TAU/sides, rr = r*shape(a)*k;
+    return [x+Math.cos(a)*rr+lean*r*(1-k), lift, z+Math.sin(a)*rr*.82];
   });
-  const mid = ring.map(([px,,pz]) => [x+(px-x)*.55, h*.75, z+(pz-z)*.55]);
+  const rings = [ring(1,0,.04),ring(.8,0,h*.5),ring(.52,0,h*.86),ring(.22,0,h*.99)];
+  const top = [x+lean*r*.8,h,z];
   for (let i=0;i<sides;i++) {
-    const j = (i+1)%sides;
-    mesh.quad(ring[i],ring[j],mid[j],mid[i],tint(SNOW,.97));
-    mesh.tri(mid[i],mid[j],[x,h,z],SNOW);
+    const j = (i+1)%sides, side = .94+.06*Math.cos(i*TAU/sides-.6);
+    for (let k=0;k<3;k++) mesh.quad(rings[k][i],rings[k][j],rings[k+1][j],rings[k+1][i],tint(SNOW,side*(.9+k*.04)));
+    mesh.tri(rings[3][i],rings[3][j],top,SNOW);
   }
   mesh.surface = surface;
 }
@@ -1211,6 +1213,22 @@ function mapMesh(id) {
   mesh.paint(GROUND,() => {
     for (let z=-bounds;z<bounds-.01;z+=cell) for (let x=-bounds;x<bounds-.01;x+=cell) mesh.blot(x+cell/2,.012,z+cell/2,cell,cell,0xd3dee8);
   });
+  // Low, wide mounds of snow on the open ground: away from the streets (same rule as the shader, without
+  // its ragged edge), objects and spawn points. Visual only, too low to trip over.
+  {
+    const mrnd = rng(id.length*977+31), spots = [...(map.spawns || []),...(map.tSpawns || []),...(map.ctSpawns || [])];
+    const street = (x,z) => id === 'rink' ? Math.max(1.6*k-Math.abs(Math.abs(z)-9.4*k),1.4*k-Math.abs(Math.abs(x)-13.5*k)) :
+      Math.max(2.4*k-Math.abs(z),2.4*k-Math.abs(x),7*k-Math.hypot(x,z));
+    let placed = 0;
+    for (let tries = 0; tries < 400 && placed < map.size*1.2; tries++) {
+      const x = (mrnd()*2-1)*(bounds-2), z = (mrnd()*2-1)*(bounds-2), r = .8+mrnd()*1.3;
+      if (street(x,z) > -1.8-r*.5) continue;
+      if (spots.some(([sx,sz]) => Math.hypot(sx-x,sz-z) < r+1.6)) continue;
+      if (map.solids.some(b => Math.abs(x-b.x) < b.w/2+r+.3 && Math.abs(z-b.z) < b.d/2+r+.3)) continue;
+      drift(mesh,x,z,r,.1+mrnd()*.18,mrnd);
+      placed++;
+    }
+  }
   if (rails) {
     const gauge = id === 'portal' ? 8 : 7;
     for (const x of [-gauge,gauge]) {
@@ -1242,7 +1260,8 @@ function mapMesh(id) {
   }
   for (const b of map.solids) {
     const i = map.solids.indexOf(b);
-    if (b.kind !== 'step' && b.kind !== 'lamp' && b.kind !== 'house' && b.kind !== 'wall') {
+    // Things hanging up in the air (wreaths, stars, baubles on wires) cast no blot on the snow: it read as dirt.
+    if (b.kind !== 'step' && b.kind !== 'lamp' && b.kind !== 'house' && b.kind !== 'wall' && !((b.base || 0) > 1)) {
       const pad = b.kind === 'tree' ? 3.4 : b.kind === 'deck' && b.base ? .2 : .9;
       mesh.shades.push([b.x,b.z,(b.kind === 'tree' ? 0 : b.w)+pad,(b.kind === 'tree' ? 0 : b.d)+pad,b.kind === 'deck' && b.base ? .38 : .5]);
     }
@@ -1427,6 +1446,11 @@ float pathDepth(vec2 p) {
   else if (uPath.x > 0.5) d = max(max(2.4 * k - abs(p.y), 2.4 * k - abs(p.x)), 7.0 * k - length(p));
   return d + (noise2(p * 0.55) - 0.5) * 1.3 + (noise2(p * 2.3) - 0.5) * 0.35;
 }
+// Height of the lying snow (metres): broad dunes, smaller lumps and fine wind ripples.
+float snowHeight(vec2 p) {
+  float ripple = sin(dot(p, vec2(0.83, 0.56)) * 4.2 + noise2(p * 0.7) * 5.0) * 0.012;
+  return noise2(p * 0.3) * 0.3 + noise2(p * 1.15 + 7.0) * 0.06 + noise2(p * 3.6) * 0.012 + ripple * 0.7;
+}
 // A painted texture (the owner's Flow art) lit like the vertex colour: brightness from it, and with
 // hue > 0 part of its tint too, so differently coloured facades stay different.
 vec3 painted(vec3 texel, vec3 avg, float hue) {
@@ -1507,6 +1531,21 @@ void main(){
     float v = clamp(vUV.y, 0.0, 1.0);
     float a = pow(1.0 - v, 1.3) * smoothstep(0.0, 0.1, v) * face * (1.0 - smoothstep(30.0, 70.0, vDepth)) * 0.8;
     gl_FragColor = vec4(vColor * a, a);
+    return;
+  }
+  if (uMode == 11) {
+    // Falling snowflake: a soft disc (an out-of-focus blob close to the eye), lit by the lamps around it.
+    float d = length(vUV - 0.5) * 2.0;
+    float soft = vColor.g;
+    float a = (1.0 - smoothstep(mix(0.3, 0.0, soft), 1.0, d)) * vColor.r;
+    vec3 lit = vec3(0.6, 0.66, 0.85) * uAmbient;
+    for (int i = 0; i < ${LIGHTS}; i++) {
+      if (i >= uLightCount) break;
+      float att = clamp(1.0 - length(uLightPos[i].xyz - vWorld) / (uLightPos[i].w * 1.15), 0.0, 1.0);
+      lit += uLightCol[i] * att * att * 1.6;
+    }
+    float fog = smoothstep(16.0, 88.0, vDepth);
+    gl_FragColor = vec4(mix(min(lit, vec3(1.25)), uSky, fog * 0.7), a * (1.0 - fog * 0.75));
     return;
   }
   if (uMode == 10) {
@@ -1615,6 +1654,13 @@ void main(){
     float drift = smoothstep(0.66, 0.92, noise2(p * 0.6) * 0.72 + noise2(p * 3.1) * 0.28 + (1.0 - inside) * 0.8);
     vec3 snow = vColor * (0.93 + 0.07 * noise2(p * 0.45) + 0.04 * noise2(p * 2.8));
     vec3 cobble = texture2D(uCobble, p / 2.4).rgb * 0.92;
+    // Rolling snow: a height field of soft dunes and wind ripples bends the light (lamps catch the crests),
+    // and the hollows hold a little blue shade.
+    float e = 0.18;
+    float h0 = snowHeight(p), hx = snowHeight(p + vec2(e, 0.0)), hz = snowHeight(p + vec2(0.0, e));
+    float soft = 1.0 - inside;
+    N = normalize(mix(vec3(0.0, 1.0, 0.0), vec3(-(hx - h0) / e, 1.0, -(hz - h0) / e), soft));
+    snow *= 0.94 + 0.09 * clamp(h0 * 1.6 + 0.4, 0.0, 1.0);
     float stone = 1.0 - smoothstep(0.55, 0.75, dot(cobble, vec3(0.33)));
     float paved = inside * (1.0 - drift);
     base = mix(snow, cobble, paved);
@@ -1681,7 +1727,10 @@ void main(){
     // Snow on the ground: twinkling crystals.
     vec2 cell = floor(vWorld.xz * 9.0);
     float h = hash(cell);
-    float twinkle = step(0.988, h) * (0.55 + 0.45 * sin(uTime * 2.6 + h * 60.0 + dot(V, vec3(9.0))));
+    // A tiny round glint somewhere in the cell (whole cells read as white squares).
+    vec2 spot = vec2(hash(cell + 4.3), hash(cell + 9.1)) * 0.6 + 0.2;
+    float dot2 = 1.0 - smoothstep(0.05, 0.12, length(fract(vWorld.xz * 9.0) - spot));
+    float twinkle = step(0.982, h) * dot2 * (0.55 + 0.45 * sin(uTime * 2.6 + h * 60.0 + dot(V, vec3(9.0))));
     color += vec3(twinkle) * 0.7 * (1.0 - fog);
   }
   // Soft shoulder for bright lamp-lit snow, then the distance haze and the lamps' halos in it.
@@ -2342,7 +2391,8 @@ export class Renderer {
     stage.taper(0,-.115,0,1.09,1.075,.032,0xa0c7a3,18);
     this.stage = this.buffer(stage);
     const rnd = rng(91);
-    this.snow = Array.from({ length: 420 }, () => [rnd(),rnd(),rnd(),rnd()]);
+    // Snowflakes in three depths: far (fine), middle, and big soft ones drifting right past the eye.
+    this.snow = Array.from({ length: 900 }, (_,i) => [rnd(),rnd(),rnd(),rnd(),i < 470 ? 0 : i < 800 ? 1 : 2]);
   }
 
   setQuality(name) { this.quality = QUALITY[name] || QUALITY.high; }
@@ -2377,7 +2427,7 @@ export class Renderer {
     const gl = this.gl;
     gl.enable(gl.BLEND);
     gl.depthMask(false);
-    if (mode === 6 || mode === 7 || mode === 10) gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+    if (mode === 6 || mode === 7 || mode === 10 || mode === 11) gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
     else gl.blendFunc(gl.ONE,gl.ONE);
     this.draw(object,mode);
     gl.depthMask(true);
@@ -2692,19 +2742,23 @@ export class Renderer {
       if (bomb.s === 'dropped') glow.sprite([bomb.x,bomb.y+.25,bomb.z],1.1,tint(0xffd060,.35+.15*Math.sin(stamp*4)),right,up);
     }
     const wrap = (v,scale,origin) => ((v-origin+scale/2)%scale+scale)%scale+origin-scale/2;
-    mesh.with(GLOW,() => {
-      for (const [sx,sy,sz,seed] of profile ? [] : this.snow) {
-        const near = seed > .64;
-        const span = near ? 17 : 56;
-        const px = wrap(sx*span+stamp*.7+Math.sin(stamp*.61+sy*55)*.55,span,x);
-        const py = wrap(sy*(near?8:17)-stamp*(.68+seed*.77),near?8:17,y+1.3);
-        const pz = wrap(sz*span+Math.cos(stamp*.46+sx*70)*.6,span,z);
-        if (Math.hypot(px-x,py-y,pz-z)<.77) continue;
-        const r = .018+seed*.033;
-        const dx = right[0]*r, dz = right[2]*r;
-        mesh.quad([px-dx,py,pz-dz],[px,py-r*.85,pz],[px+dx,py,pz+dz],[px,py+r*.85,pz],near?0xd9ecf8:0xb6d2e6);
-      }
-    });
+    // Falling snow, drawn after the world as soft lit discs; a slow gusting wind sweeps it sideways.
+    const flakes = new Mesh();
+    if (!profile) {
+      const windX = stamp*.75+2.4*Math.sin(stamp*.13)+.9*Math.sin(stamp*.37), windZ = stamp*.18+1.1*Math.sin(stamp*.21+1);
+      const LAYER = [{ span:46, high:17, size:[.03,.06], alpha:.85, soft:0, fall:.9 },{ span:20, high:10, size:[.045,.08], alpha:.9, soft:.2, fall:.75 },
+        { span:7, high:5, size:[.09,.17], alpha:.42, soft:1, fall:.6 }];
+      this.snow.forEach(([sx,sy,sz,seed,layer],n) => {
+        if (!this.quality.haze && n % 2) return;
+        const L = LAYER[layer], size = L.size[0]+(L.size[1]-L.size[0])*seed;
+        const flutter = Math.sin(stamp*(1.2+seed*1.3)+seed*40)*.35;
+        const px = wrap(sx*L.span+windX*(.6+seed*.5)+flutter,L.span,x);
+        const py = wrap(sy*L.high-stamp*L.fall*(.7+seed*.6),L.high,y+(layer === 2 ? .2 : 1.3));
+        const pz = wrap(sz*L.span+windZ+Math.cos(stamp*(.9+seed)+sx*70)*.3,L.span,z);
+        if (Math.hypot(px-x,py-y,pz-z) < .55) return;
+        flakes.sprite([px,py,pz],size,[L.alpha,L.soft,0],right,up);
+      });
+    }
     if (!profile && mapId === 'portal') {
       mesh.with(GLOW,() => {
         for (let i=0;i<34;i++) {
@@ -2876,6 +2930,7 @@ export class Renderer {
       this.draw(picture,1,texture);
     }
     this.blend(shadow,6);
+    if (flakes.vertices.length) this.blend(flakes,11);
     this.blend(glow,4);
     if (!profile && this.quality.haze && data.cones.count) this.blend(data.cones,9);
     if (!profile && data.chimneys.length) {
