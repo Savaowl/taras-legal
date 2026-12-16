@@ -1,7 +1,7 @@
 import { MAPS, WEAPONS, GRENADES, PICKUPS, DEFAULT_RULES, MAX_PLAYERS, roomRules, Match, STEP, move, eyeHeight, direction, lineOfSight, siteAt, TEAMS, BOMB, KNIFE, GRENADE_HAND, BUY_MENU, EQUIPMENT } from './arena.mjs';
 import { Renderer, scenic, firstPerson, preloadHeroes } from './render.mjs';
 import { HEROES, modelHeroes, playerHero } from './heroes.mjs';
-import { RADIO, RADIO_MENUS, itemPrice, HIDE, ROLES, propName, propShape, disguiseTarget } from './arena.mjs';
+import { RADIO, RADIO_MENUS, itemPrice, HIDE, ROLES, propName, propShape, propTypes, propLabel } from './arena.mjs';
 
 const $ = id => document.getElementById(id);
 const home = $('home');
@@ -16,7 +16,7 @@ const roomButton = $('room-button');
 const modes = ['create','join','practice'];
 const tabs = modes.map(mode => $(mode+'-tab'));
 const keys = new Set();
-const motionCodes = new Set(['KeyW','KeyA','KeyS','KeyD','KeyG','KeyR','KeyB','KeyQ','KeyC','KeyE','KeyV','ShiftLeft','ShiftRight','Space','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyM']);
+const motionCodes = new Set(['KeyW','KeyA','KeyS','KeyD','KeyG','KeyR','KeyB','KeyQ','KeyC','KeyE','KeyF','KeyV','ShiftLeft','ShiftRight','Space','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Tab','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','KeyM']);
 const ruleFields = [$('round-minutes'),$('round-frags'),$('room-until'),$('room-bots'),$('bot-skill'),$('game-mode'),$('round-wins')];
 const tokenFormat = new Intl.NumberFormat('uk-UA');
 // Inside Telegram the page is a Mini App. FROST_SERVER (set in config.js) points
@@ -1114,8 +1114,6 @@ document.addEventListener('keydown', event => {
   if (session && engaged() && !event.repeat && chatKeys(event)) return;
   if (session && event.code === 'Escape' && !$('resume-hint').hidden && !shop.open) { showPause(); return; }
   if (!session || !engaged()) return;
-  // Counted like shots, so a quick tap of E is not lost between two input packets.
-  if (event.code === 'KeyE' && !event.repeat) session.useTaps = (session.useTaps || 0)+1;
   if (freeAim && event.code === 'Escape') { event.preventDefault(); showPause(); return; }
   if (!$('score').hidden && (event.code === 'PageUp' || event.code === 'PageDown')) {
     event.preventDefault();
@@ -1128,6 +1126,24 @@ document.addEventListener('keydown', event => {
   if (event.code === 'Tab') { $('score').hidden = false; updateScore(); }
   if (event.repeat) return;
   const you = session.you;
+  // Hide and seek. Hiders: Q/E pick an object from the map's list, R turns it, F whistles.
+  // Found players watching the round: Q/E switch whom they follow. Each press is counted, never lost.
+  if (session.state?.mode === 'hide' && you) {
+    if (you.hp <= 0 && you.out && (event.code === 'KeyQ' || event.code === 'KeyE')) { session.spectate = (session.spectate || 0)+(event.code === 'KeyE' ? 1 : -1); return; }
+    if (you.ro === 'H' && you.hp > 0 && ['KeyQ','KeyE','KeyR','KeyF'].includes(event.code)) {
+      const list = propTypes(MAPS[session.map]);
+      if (event.code === 'KeyQ' || event.code === 'KeyE') {
+        const step = event.code === 'KeyE' ? 1 : -1, current = session.propSel ?? list.indexOf(you.pr);
+        session.propSel = current < 0 ? (step > 0 ? 0 : list.length-1) : (current+step+list.length)%list.length;
+        session.propWant = list[session.propSel];
+        session.propSeq = (session.propSeq || 0)+1;
+        tone(step > 0 ? 760 : 620,step > 0 ? 980 : 520,.05,.03,'sine');
+      }
+      if (event.code === 'KeyR') session.rotSeq = (session.rotSeq || 0)+1;
+      if (event.code === 'KeyF') session.whistleSeq = (session.whistleSeq || 0)+1;
+      return;
+    }
+  }
   const select = index => {
     if (index === weapon && index !== GRENADE_HAND) return;
     if (index !== weapon) lastWeapon = weapon;
@@ -1179,7 +1195,8 @@ function controls(consume = false) {
   const has = key => active && keys.has(key);
   const input = { yaw,pitch,weapon,grenadeType,presses,
     forward:Number(has('KeyW'))-Number(has('KeyS')),side:Number(has('KeyD'))-Number(has('KeyA')),
-    jump:active&&(jumpTap||has('Space')),walk:has('ShiftLeft')||has('ShiftRight'),crouch:has('KeyC'),use:has('KeyE'),useTaps:session?.useTaps || 0,scope:scoped,
+    jump:active&&(jumpTap||has('Space')),walk:has('ShiftLeft')||has('ShiftRight'),crouch:has('KeyC'),use:has('KeyE'),scope:scoped,
+    propSeq:session?.propSeq || 0,propWant:session?.propWant ?? -1,rotSeq:session?.rotSeq || 0,whistleSeq:session?.whistleSeq || 0,
     reload:active&&(reloadTap||has('KeyR')),fire:active&&(fireTap||pointerDown), s:session?.you?.s ?? -1 };
   if (consume) fireTap = jumpTap = reloadTap = false;
   return input;
@@ -1570,10 +1587,12 @@ function receive(state) {
   const recovering = current.lastFrame + 3 < clock || !current.state;
   const old = current.you;
   // A disguised hider moves with the object's footprint and height.
-  const shape = you.pr >= 0 ? propShape(MAPS[current.map],you.pr) : null;
+  const shape = you.pr >= 0 ? propShape(MAPS[current.map],you.pr,you.po || 0) : null;
   you.radius = shape?.radius || 0;
   you.propH = shape?.height || 0;
-  if (current.predicted) { current.predicted.radius = you.radius; current.predicted.propH = you.propH; }
+  you.float = Boolean(shape?.float);
+  if (current.predicted) Object.assign(current.predicted,{ radius:you.radius, propH:you.propH, float:you.float });
+  if (you.pr < 0 && old?.pr >= 0) current.propSel = null;
   if (current.state?.round !== state.round) {
     current.cashChangeUntil = 0;
     $('cash-change').hidden = true;
@@ -1785,12 +1804,38 @@ function bell(at, volume) {
   }
 }
 const hidePings = [];
+// A two-note whistle from where the hider stands.
+function whistleSound(at, volume) {
+  if (!audio || audio.state !== 'running' || muted) return;
+  const me = session?.predicted || session?.you;
+  let gainValue = volume, pan = 0;
+  if (at && me) {
+    const dx = at[0]-me.x, dz = at[1]-me.z, dist = Math.hypot(dx,dz);
+    gainValue = volume/(1+dist*.06);
+    pan = Math.max(-1,Math.min(1,(dx*Math.cos(yaw)+dz*Math.sin(yaw))/Math.max(dist,1)*.85));
+  }
+  const out = audio.createStereoPanner ? audio.createStereoPanner() : audio.createGain();
+  if (out.pan) out.pan.value = pan;
+  out.connect(effectsBus);
+  for (const [t0,f0,f1,len] of [[0,1700,2500,.16],[.2,2500,1900,.22]]) {
+    const t = audio.currentTime+t0, osc = audio.createOscillator(), gain = audio.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0,t);
+    osc.frequency.exponentialRampToValueAtTime(f1,t+len);
+    gain.gain.setValueAtTime(.0001,t);
+    gain.gain.exponentialRampToValueAtTime(gainValue,t+.02);
+    gain.gain.exponentialRampToValueAtTime(.0001,t+len);
+    osc.connect(gain).connect(out);
+    osc.start(t); osc.stop(t+len+.02);
+  }
+}
 function hideEvent(e, state, you, current) {
   const mine = e.to === current.id;
   if (e.type === 'hround') {
     current.blooded = false;
     const seeker = you.ro === 'S';
-    announceText([`РАУНД ${e.n}`],seeker ? `Ти шукач · заплющ очі на ${HIDE.hide} с` : `Ховайся! ${HIDE.hide} секунд · E — стати предметом`,seeker ? 'S' : 'H');
+    current.propSel = null; current.propWant = -1;
+    announceText([`РАУНД ${e.n}`],seeker ? `Ти шукач · заплющ очі на ${HIDE.hide} с` : `Ховайся! ${HIDE.hide} секунд · Q / E — вибери предмет`,seeker ? 'S' : 'H');
     voice('round') && e.n <= 10 && voice(String(e.n),.9,.55);
   }
   if (e.type === 'seek') {
@@ -1799,7 +1844,7 @@ function hideEvent(e, state, you, current) {
   }
   if (e.type === 'found') {
     if (e.toId === current.id) session.lastFound = you.s;
-    if (e.toId === current.id) { announceText(['ТЕБЕ ЗНАЙШЛИ'],`Тепер ти шукач · ${e.from}`,'S'); sfx('lose',.4); }
+    if (e.toId === current.id) { announceText(['ТЕБЕ ЗНАЙШЛИ'],`${e.from} · до кінця раунду спостерігаєш, Q / E — інший гравець`,'S'); sfx('lose',.4); }
     else if (e.fromId === current.id) { announceText(['ЗНАЙДЕНО!'],e.k ? `${e.to} ховався як «${e.k}»` : e.to,'S'); sfx('levelup',.45); }
     else combatNote(`${e.from} знайшов ${e.to}${e.k ? ` · «${e.k}»` : ''}`);
   }
@@ -1822,6 +1867,11 @@ function hideEvent(e, state, you, current) {
       const r = ((e.id*2654435761)>>>0)/4294967296, a = r*Math.PI*2, d = 1+((e.id*40503)%100)/100*2.5;
       hidePings.push({ x:e.x+Math.cos(a)*d, z:e.z+Math.sin(a)*d, at:clock });
     }
+  }
+  if (e.type === 'whistle') {
+    whistleSound([e.x,e.z],mine ? .05 : .2);
+    if (mine) combatNote(e.pt ? 'Ти свиснув · +1 очко' : 'Ти свиснув');
+    else if (you.ro === 'S') hidePings.push({ x:e.x+((e.id*37)%5-2)*.6, z:e.z+((e.id*53)%5-2)*.6, at:clock });
   }
   if (e.type === 'disguise' && mine) { combatNote(`Ти тепер: «${propName(MAPS[current.map].solids[e.i])}»`); tone(520,1240,.16,.05,'sine'); }
   if (e.type === 'nodisguise' && mine) { combatNote('Тут цей предмет не поміститься · відійди трохи'); denySound(); }
@@ -1902,14 +1952,31 @@ function updateHideObjective(state, you, predicted) {
   if (state.phase === 'warmup') hint = 'Розминка: потрібно щонайменше двоє гравців (або додай ботів)';
   else if (you.hp <= 0) hint = '';
   else if (you.ro === 'H') {
-    const target = disguiseTarget(map,{ ...predicted, yaw, pitch, prop:you.pr });
-    const name = target >= 0 ? propName(map.solids[target]) : '';
-    if (you.pr >= 0) hint = `Ти — «${propName(map.solids[you.pr])}» · стій тихо${name ? ` · E — стати «${name}»` : ''}`;
-    else hint = name ? `E — стати «${name}»` : 'Підійди до подарунка, сніговика чи ялинки й наведи на нього приціл';
-    session.disguiseTarget = target;
+    const shape = you.pr >= 0 ? propShape(map,you.pr,you.po || 0) : null;
+    if (you.pr < 0) hint = 'Q / E — вибери, ким стати · стань поряд із такими самими предметами';
+    else if (shape.float) hint = `Пробіл / C — вгору й вниз · R — повернути${you.po === 2 ? ' (лежить)' : ''} · F — свиснути`;
+    else hint = `Стій поряд із такими самими · R — повернути · F — свиснути`;
   } else if (state.phase === 'seek') hint = `Шукай предмети не на своєму місці · постріл у справжній предмет −${HIDE.penalty} HP`;
   $('obj-hint').hidden = !hint;
   if (hint) display('obj-hint',hint);
+  updatePropPicker(state,you);
+}
+// The object list for hiders: the current choice in the middle, its neighbours on Q and E.
+function updatePropPicker(state, you) {
+  const show = state.mode === 'hide' && you.ro === 'H' && you.hp > 0 && (state.phase === 'hide' || state.phase === 'seek');
+  $('prop-picker').hidden = !show;
+  if (!show) return;
+  const map = MAPS[session.map], list = propTypes(map);
+  const at = session.propSel ?? list.indexOf(you.pr);
+  const label = k => k < 0 ? '' : propLabel(map,list[(k+list.length)%list.length]);
+  const key = `${at}:${you.pr}:${you.po}`;
+  if (session.pickerKey === key) return;
+  session.pickerKey = key;
+  display('prop-prev',at < 0 ? label(list.length-1) : label(at-1));
+  display('prop-now',you.pr >= 0 ? propLabel(map,you.pr) : 'Людина');
+  display('prop-next',at < 0 ? label(0) : label(at+1));
+  display('prop-count',at < 0 ? `${list.length} предметів` : `${at+1} з ${list.length}`);
+  $('prop-now').classList.toggle('waiting',session.propWant >= 0 && session.propWant !== you.pr);
 }
 function updateObjective(state, you, predicted, spectating) {
   const bomb = state.mode === 'bomb', hide = state.mode === 'hide';
@@ -2025,7 +2092,7 @@ function updateHud() {
   const showAwards = Boolean(state.aw && (state.reset || state.phase === 'over'));
   if (showAwards) renderAwards(state); else if (!$('awards').hidden) { $('awards').hidden = true; session.awardsKey = ''; }
   const down = $('down');
-  down.hidden = showAwards || !(state.reset || you.hp <= 0) || (state.mode === 'bomb' && state.phase !== 'warmup');
+  down.hidden = showAwards || !(state.reset || you.hp <= 0) || (state.mode === 'bomb' && state.phase !== 'warmup') || (state.mode === 'hide' && you.out);
   if (!down.hidden) {
     if (state.reset) {
       $('down-ad').hidden = true;
@@ -2287,7 +2354,8 @@ function renderMatch(dt) {
     const selected = playerHero(p.hero,p.av);
     const avatarSrc = selected === 'custom' ? `${API}/api/avatar?id=${p.id}` : '';
     Object.assign(model,{ n:p.n,hp:p.hp,moving:stride,hero:selected,avatarSrc,crouch:p.c,shield:p.sh > state.t,team:p.team,
-      mate:bombMode && p.team === you.team || hideMode && p.ro === you.ro, pitch:p.pitch, scoped:p.sc, prop:p.pr ?? -1, ro:p.ro });
+      mate:bombMode && p.team === you.team || hideMode && (p.ro === you.ro || you.out), pitch:p.pitch, scoped:p.sc, prop:p.pr ?? -1, propRot:p.po || 0, hover:Boolean(p.hv), ro:p.ro,
+      propTop:p.pr >= 0 ? propShape(MAPS[current.map],p.pr,p.po || 0).height : 0 });
     if (model.lastProp !== model.prop) { model.lastProp = model.prop; Object.assign(model,{ x:p.x,y:p.y,z:p.z }); }
     for (const axis of ['x','y','z']) model[axis] += (p[axis]-model[axis])*f;
     model.yaw += Math.atan2(Math.sin(p.yaw-model.yaw),Math.cos(p.yaw-model.yaw))*f;
@@ -2318,11 +2386,11 @@ function renderMatch(dt) {
     return { x:at[0],y:at[1]+.15,z:at[2],yaw:viewYaw,pitch:viewPitch };
   };
   let camera, spectating = null;
-  if (you.hp <= 0 && bombMode && state.phase !== 'warmup') {
-    const mates = otherPlayers.filter(p => p.hp > 0 && p.team === you.team);
+  if (you.hp <= 0 && (bombMode && state.phase !== 'warmup' || hideMode && you.out)) {
+    const mates = otherPlayers.filter(p => p.hp > 0 && (hideMode || p.team === you.team));
     const pool = mates.length ? mates : otherPlayers.filter(p => p.hp > 0);
     if (pool.length) {
-      spectating = pool[(current.spectate || 0) % pool.length];
+      spectating = pool[(((current.spectate || 0) % pool.length)+pool.length) % pool.length];
       camera = chase(spectating,spectating.yaw,(spectating.pitch || 0)*.5-.12,spectating.crouch ? 1.1 : 1.55);
     }
   }
@@ -2330,13 +2398,13 @@ function renderMatch(dt) {
   // Hiders always watch themselves from behind, so a copy can be lined up with the real objects.
   const hider = hideMode && you.ro === 'H';
   const outside = (thirdPerson || hider) && you.hp > 0;
-  const shape = you.pr >= 0 ? propShape(map3,you.pr) : null;
+  const shape = you.pr >= 0 ? propShape(map3,you.pr,you.po || 0) : null;
   // Higher and further back than for a person, so the hider sees over and around his own object.
   if (!camera && outside && shape) camera = chase(predicted,yaw,viewPitch,Math.min(3.2,Math.max(1.7,shape.height*.6+.9)),Math.max(shape.w,shape.d)*.7+.4);
   if (!camera) camera = outside ? chase(predicted,yaw,viewPitch,eyeLevel) :
     firstPerson(predicted,yaw,viewPitch-(you.hp > 0 ? 0 : .15),clock,moving,eyeLevel-landDip);
   const drawn = outside ? [...otherPlayers,{ id:current.id,n:you.n,x:predicted.x,y:predicted.y,z:predicted.z,yaw,hp:you.hp,
-    moving,hero:playerHero(you.hero,you.av),avatarSrc:you.av && hero === 'custom' ? avatar : '',crouch:predicted.crouch,team:you.team,self:true,prop:you.pr ?? -1 }] : otherPlayers;
+    moving,hero:playerHero(you.hero,you.av),avatarSrc:you.av && hero === 'custom' ? avatar : '',crouch:predicted.crouch,team:you.team,self:true,prop:you.pr ?? -1,propRot:you.po || 0,hover:Boolean(you.hv) }] : otherPlayers;
   // The bomb: on a carrier's back, dropped, or planted with a faster blink as time runs out.
   let bombView = null;
   if (bombMode && state.bomb) {
@@ -2367,7 +2435,7 @@ function renderMatch(dt) {
     .filter(p => !(bombMode || hideMode) || p.mate);
   updateObjective(state,you,predicted,spectating);
   $('spectate-note').hidden = !spectating;
-  if (spectating) display('spectate-note',`Спостерігаєш за ${spectating.n} · ЛКМ — наступний`);
+  if (spectating) display('spectate-note',hideMode ? `Тебе знайшли · спостерігаєш за ${spectating.n}${spectating.ro === 'H' ? ' (ховається)' : ' (шукач)'} · Q / E — інший гравець` : `Спостерігаєш за ${spectating.n} · ЛКМ — наступний`);
   if (bombMode && state.bomb?.s === 'planted' && state.phase === 'live') {
     const left = Math.max(0,state.bomb.at-state.t);
     const interval = Math.max(.12,left/BOMB.timer*1.1);

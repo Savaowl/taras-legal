@@ -81,7 +81,7 @@
             <summary>Правила матчу <span id="settings-preview">5 хв · 20 фрагів</span></summary>
             <div class="rule-grid">
               <label class="field mode-field" for="game-mode"><span>Режим</span><select id="game-mode"><option value="dm">Deathmatch · кожен сам за себе</option><option value="bomb">Закладка бомби · Грінчі проти Варти</option><option value="hide">Хованки · стань предметом або шукай</option></select></label>
-              <p id="hide-note" class="hide-note" hidden>Третина гравців шукає, решта за 30 секунд перетворюється на подарунки, сніговиків і ялинки (E). Знайдений переходить до шукачів. Постріл у справжній предмет коштує шукачу 5 HP, а кожні 30 секунд схованки дзвенять.</p>
+              <p id="hide-note" class="hide-note" hidden>Третина гравців шукає. Решта має 90 секунд, щоб вибрати предмет зі списку (Q / E) і сховатися серед таких самих: подарунки, сніговики, бочки, а вінки, кулі й зірки можуть висіти в повітрі. Знайдений спостерігає до кінця раунду. Постріл у справжній предмет коштує шукачу 5 HP, а кожні 30 секунд схованки дзвенять.</p>
               <label class="field bomb-only" for="round-wins" hidden><span id="round-wins-label">Перемог для виграшу матчу</span><input id="round-wins" type="number" min="3" max="16" value="8" inputmode="numeric" required></label>
               <label class="field dm-only" for="round-minutes"><span>Хвилин за раунд</span><input id="round-minutes" type="number" min="1" max="45" value="5" inputmode="numeric" required></label>
               <label class="field dm-only" for="round-frags"><span>Ліміт фрагів</span><input id="round-frags" type="number" min="5" max="100" value="20" inputmode="numeric" required></label>
@@ -131,6 +131,7 @@
       <p id="shield-note" class="shield-note" hidden>Захист після відродження · стріляй, щоб зняти</p>
       <div id="hit-wash" class="hit-wash"></div>
       <div id="flash-wash" class="flash-wash"></div>
+      <div id="prop-picker" class="prop-picker" hidden aria-live="polite"><kbd>Q</kbd><span id="prop-prev"></span><strong id="prop-now">Людина</strong><span id="prop-next"></span><kbd>E</kbd><small id="prop-count"></small></div>
       <div id="blindfold" class="blindfold" hidden><small>Ти шукач</small><strong id="blind-left">30</strong><b>Заплющ очі, поки інші ховаються</b><span>Потім шукай предмети, яких тут не було. Постріл у справжній подарунок забирає 5 HP.</span></div>
       <div id="ice-wash" class="ice-wash"></div>
       <div id="down" class="round-message" hidden><strong id="down-title"></strong><small id="down-detail"></small><p id="down-ad" class="down-ad" hidden></p></div>
@@ -155,7 +156,7 @@
         <div class="hud-center">
           <p id="combat-note" class="combat-note" hidden></p>
           <ol id="weapon-slots" class="weapon-slots"></ol>
-          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span class="bomb-key"><kbd>M</kbd> Команда</span><span class="hide-key" hidden><kbd>E</kbd> Стати предметом</span><span class="gun-key"><kbd>R</kbd> Перезарядити</span><span class="gun-key"><kbd>G</kbd> Викинути</span><span class="gun-key"><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
+          <div class="hud-keys"><span id="fallback-keys" hidden><kbd>ПКМ</kbd> затисни — огляд, клік — приціл</span><span><kbd>C</kbd> Присісти</span><span><kbd>V</kbd> Камера</span><span class="bomb-key"><kbd>E</kbd> Бомба</span><span class="bomb-key"><kbd>M</kbd> Команда</span><span class="hide-key" hidden><kbd>Q</kbd><kbd>E</kbd> Предмет · <kbd>R</kbd> Повернути · <kbd>F</kbd> Свиснути</span><span class="gun-key"><kbd>R</kbd> Перезарядити</span><span class="gun-key"><kbd>G</kbd> Викинути</span><span class="gun-key"><kbd>Q</kbd> Минула</span><span><kbd>Esc</kbd> Меню</span><span><kbd>Z</kbd><kbd>X</kbd> Радіо</span><span><kbd>Tab</kbd> Рахунок</span></div>
         </div>
         <div class="hud-loadout">
           <div class="hud-card ammo" id="ammo-card">
@@ -265,7 +266,9 @@
       <div><dt>Вигляд від третьої особи</dt><dd><kbd>V</kbd></dd></div>
       <div><dt>Рахунок / пауза</dt><dd><kbd>Tab</kbd> <kbd>Esc</kbd></dd></div>
       <div><dt>Змінити команду (бомба)</dt><dd><kbd>M</kbd></dd></div>
-      <div><dt>Хованки: стати предметом, на який дивишся</dt><dd><kbd>E</kbd></dd></div>
+      <div><dt>Хованки: вибрати предмет зі списку</dt><dd><kbd>Q</kbd> <kbd>E</kbd></dd></div>
+      <div><dt>Хованки: повернути предмет / свиснути</dt><dd><kbd>R</kbd> <kbd>F</kbd></dd></div>
+      <div><dt>Хованки: висячі прикраси — вгору / вниз</dt><dd><kbd>Пробіл</kbd> <kbd>C</kbd></dd></div>
       <div><dt>Радіокоманди</dt><dd><kbd>Z</kbd> <kbd>X</kbd></dd></div>
     </dl>
     <label class="quality-row" for="quality">Якість графіки <select id="quality"><option value="high">Висока · світло й сяйво</option><option value="low">Швидка · для слабких ПК</option></select></label>

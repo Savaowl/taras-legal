@@ -411,6 +411,123 @@ function gridMap(def) {
   };
 }
 
+// ---- Festive decor: ornaments hung on walls and on wires, small things on the ground. ----
+// Every piece is a real object: bullets stop on it and hiders can turn into it. Placement is
+// seeded by the map name, so the server and every player build exactly the same set.
+// Sizes are [w, d, h] with the thin side along z ("facing z").
+export const DECOR = {
+  wreath:[1.0,.22,1.0], stocking:[.46,.2,.74], star:[.86,.16,.86], candy:[.4,.14,.9],
+  bauble:[.5,.5,.64], bell:[.52,.52,.62],
+  sled:[1.45,.7,.52], mailbox:[.66,.54,1.32], barrel:[.76,.76,.98], lantern:[.44,.44,.7],
+};
+export const HANGING = new Set(['wreath','stocking','star','candy','bauble','bell']);
+function seeded(text) {
+  let s = [...text].reduce((h,c) => (Math.imul(h,31)+c.charCodeAt(0))>>>0,2166136261) || 1;
+  return () => { // mulberry32: well mixed, so consecutive picks are independent
+    s = (s+0x6d2b79f5)>>>0; let t = s;
+    t = Math.imul(t^(t>>>15),t|1); t ^= t+Math.imul(t^(t>>>7),t|61);
+    return ((t^(t>>>14))>>>0)/4294967296;
+  };
+}
+function decorate(map, id) {
+  const rnd = seeded('decor:'+id), pick = list => list[Math.floor(rnd()*list.length)];
+  const lamps = map.lampPosts || LAMP_POSTS;
+  const inside = (x,z,m = .4) => Math.abs(x) < map.size-m && Math.abs(z) < map.size-m;
+  const hits = (b, margin) => map.solids.some(o => (b.base || 0) < o.h && b.h > (o.base || 0) &&
+    Math.abs(o.x-b.x) < (o.w+b.w)/2+margin && Math.abs(o.z-b.z) < (o.d+b.d)/2+margin);
+  const solidAt = (x,z,y0,y1) => map.solids.some(o => y0 < o.h && y1 > (o.base || 0) && Math.abs(o.x-x) < o.w/2 && Math.abs(o.z-z) < o.d/2);
+  const nearSpawn = (x,z,r) => [...map.spawns,...(map.tSpawns || []),...(map.ctSpawns || [])].some(([sx,sz]) => Math.hypot(sx-x,sz-z) < r) || lamps.some(([lx,lz]) => Math.hypot(lx-x,lz-z) < 1);
+  const put = (kind, x, z, base = 0, turn = false, margin = .3) => {
+    const [w,d,h] = DECOR[kind];
+    const b = box(x,z,turn ? d : w,turn ? w : d,base+h,kind,base ? { base } : {});
+    if (!inside(x,z) || hits(b,margin)) return false;
+    map.solids.push(b);
+    return true;
+  };
+  const walls = map.solids.filter(o => (['house','wall'].includes(o.kind) && o.h > 3) || o.kind === 'stall');
+  // 1. Wreaths, stockings, stars and candy canes on house walls that face an open street.
+  let hung = 0;
+  const wallCap = Math.round(map.size*1.1);
+  for (const o of walls) for (const [nx,nz] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+    const length = nx ? o.d : o.w, depth = nx ? o.w : o.d;
+    for (let t = -length/2+1.6; t <= length/2-1.6 && hung < wallCap; t += 4.5+rnd()*4) {
+      if (rnd() < .3) continue;
+      const kind = pick(['wreath','wreath','stocking','star','candy']);
+      const [w,d,h] = DECOR[kind];
+      const off = depth/2+d/2+.03, x = o.x+nx*off+(nx ? 0 : t), z = o.z+nz*off+(nz ? 0 : t);
+      const fx = x+nx*1.4, fz = z+nz*1.4;
+      if (!inside(fx,fz,1) || solidAt(fx,fz,0,2)) continue;
+      // Stall walls are low: ornaments there hang just under the roof edge.
+      const base = o.kind === 'stall' ? 1.95 : Math.min(o.h-h-.3,2.15+rnd()*.9);
+      if (base < 1.9 || (o.kind === 'stall' && !nx)) continue;
+      if (kind === 'stocking') {
+        // Stockings hang in a little row, like on a fireplace.
+        let row = 0;
+        for (const k of [-.6,0,.6]) if (put('stocking',x+(nx ? 0 : k),z+(nz ? 0 : k),base,nx !== 0,.02)) row++;
+        hung += row;
+      } else if (put(kind,x,z,base,nx !== 0,.02)) hung++;
+    }
+  }
+  // 2. Wires strung high between lamp posts, houses and stalls, with baubles, bells and stars hanging in the air.
+  const anchors = [
+    ...map.solids.filter(o => o.kind === 'lamp').map(o => ({ x:o.x, z:o.z, y:4.35, lamp:true })),
+    ...map.solids.filter(o => o.kind === 'pine').map(o => ({ x:o.x, z:o.z, y:4.05 })),
+    ...map.solids.filter(o => o.kind === 'tree').map(o => ({ x:o.x, z:o.z, y:4.7 })),
+    ...map.solids.filter(o => ['house','wall','stall','arch'].includes(o.kind) && o.h > 2.8).map(o => ({ x:o.x, z:o.z, y:Math.min(o.h-.25,4.4), w:o.w, d:o.d })),
+  ];
+  const edgeToward = (a, tx, tz) => a.w ? [Math.max(a.x-a.w/2-.05,Math.min(a.x+a.w/2+.05,tx)),Math.max(a.z-a.d/2-.05,Math.min(a.z+a.d/2+.05,tz))] : [a.x,a.z];
+  const wires = [];
+  const tries = anchors.flatMap((a,i) => anchors.slice(i+1).map(b => [a,b])).sort(() => rnd()-.5);
+  for (const [a,b] of tries) {
+    if (wires.length >= Math.round(map.size/4)) break;
+    const [x1,z1] = edgeToward(a,b.x,b.z), [x2,z2] = edgeToward(b,x1,z1);
+    const span = Math.hypot(x2-x1,z2-z1);
+    if (span < 6 || span > (a.lamp && b.lamp ? 24 : 16)) continue; // lamp to lamp may stretch further
+    const y = Math.min(a.y,b.y), sag = .25+span*.025;
+    let clear = true;
+    for (let f = .08; f < .93 && clear; f += .07) {
+      const px = x1+(x2-x1)*f, pz = z1+(z2-z1)*f;
+      clear = inside(px,pz,1) && !solidAt(px,pz,Math.max(1.9,y-1.5),y+.3) && !wires.some(([a1,b1,a2,b2]) => Math.hypot((a1+a2)/2-px,(b1+b2)/2-pz) < 3);
+    }
+    if (!clear) continue;
+    wires.push([x1,z1,x2,z2,y,sag]);
+    const count = Math.floor(span/2.3);
+    for (let k = 1; k <= count; k++) {
+      const f = k/(count+1), kind = pick(['bauble','bauble','bell','star']);
+      const [, , h] = DECOR[kind];
+      const px = x1+(x2-x1)*f, pz = z1+(z2-z1)*f, wireY = y-Math.sin(f*Math.PI)*sag;
+      const base = wireY-h-.22-rnd()*.35;
+      if (base >= 2.05 && put(kind,px,pz,base,Math.abs(x2-x1) < Math.abs(z2-z1),.05)) map.solids.at(-1).hang = wireY; // above heads, never in the way
+    }
+  }
+  map.decorWires = wires;
+  // 3. Sleds, Santa mailboxes, barrels and lanterns along walls and stalls, in groups of 2-3.
+  const hosts = map.solids.filter(o => ['house','wall','stall','arch','bench'].includes(o.kind) || (o.kind === 'gifts' && o.h > 1.4));
+  const groundCap = Math.round(map.size*.55);
+  let placed = 0;
+  for (let attempt = 0; attempt < 600 && placed < groundCap; attempt++) {
+    const o = pick(hosts), [nx,nz] = pick([[1,0],[-1,0],[0,1],[0,-1]]);
+    const kind = pick(['sled','mailbox','barrel','barrel','lantern','lantern']);
+    // Sleds lie along the wall; the box is turned when the wall runs along z.
+    const [w,d] = DECOR[kind], turn = nx !== 0 && kind === 'sled';
+    const bw = turn ? d : w, bd = turn ? w : d;
+    const depth = nx ? bw : bd, along = nx ? bd : bw, length = nx ? o.d : o.w;
+    const t = (rnd()-.5)*Math.max(0,length-1.5);
+    const off = (nx ? o.w : o.d)/2+depth/2+.15;
+    const x = o.x+nx*off+(nx ? 0 : t), z = o.z+nz*off+(nz ? 0 : t);
+    // Keep streets passable: at least 1.7 m free beyond the item, and away from spawns.
+    const bx = x+nx*(depth/2+1.7), bz = z+nz*(depth/2+1.7);
+    if (!inside(bx,bz,.6) || solidAt(bx,bz,0,1.8) || nearSpawn(x,z,2.6)) continue;
+    const group = kind === 'mailbox' ? 1 : 2+Math.floor(rnd()*2), step = along+.22;
+    let made = 0;
+    for (let k = 0; k < group; k++) {
+      const s2 = (k-(group-1)/2)*step;
+      if (put(kind,x+(nx ? 0 : s2),z+(nz ? 0 : s2),0,turn,.1)) made++;
+    }
+    placed += made;
+  }
+}
+
 // ---- Arsenal modelled on Counter-Strike 1.6 (names, prices, team limits and rough handling). ----
 // Slots: 1 primary, 2 pistol, 3 knife, 4 grenades.
 const gun = (name, cls, price, team, damage, delay, capacity, reserve, pen, speed, extra = {}) => ({
@@ -510,17 +627,63 @@ export const MODES = { dm:'Deathmatch', bomb:'Закладка бомби', hide
 // disguised hider rings a bell this often; penalty: HP a seeker loses for shooting a
 // real object; heal: HP back for a hit on a hider; respawn: delay before a found hider
 // joins the seekers; out: delay for a seeker who shot himself to zero.
-export const HIDE = { hide:30, seek:180, post:6, jingle:30, penalty:5, heal:8, respawn:3, out:8, reach:6 };
+export const HIDE = { hide:90, seek:180, post:6, jingle:30, penalty:5, heal:8, out:8, reach:6, whistle:5, whistlePoints:15, fly:3.2 };
 export const ROLES = { H:{ name:'Ховаються', color:'#38e2a2' }, S:{ name:'Шукачі', color:'#ff4f8b' } };
-const DISGUISE_KINDS = { gifts:'Подарунки', snowman:'Сніговик', pine:'Ялинка', bench:'Лавка', sculpture:'Крижана скульптура', speaker:'Колонка', lamp:'Ліхтар', stall:'Ларьок' };
-export function canDisguise(b) { return Boolean(b && DISGUISE_KINDS[b.kind] && !b.base && Math.max(b.w,b.d) <= 5.6); }
-export function propName(b) { return b.kind === 'gifts' && b.h < 1.3 ? 'Подарунок' : DISGUISE_KINDS[b.kind] || 'Предмет'; }
-export function propHp(b) { return Math.max(45,Math.min(175,Math.round(45+b.w*b.d*b.h*9))); }
-// Collision shape of a disguised player: the footprint keeps corridors passable.
-export function propShape(map, index) {
+const DISGUISE_KINDS = { gifts:'Подарунки', snowman:'Сніговик', pine:'Ялинка', bench:'Лавка', sculpture:'Крижана скульптура', speaker:'Колонка', lamp:'Ліхтар', stall:'Ларьок',
+  wreath:'Вінок', stocking:'Шкарпетка', star:'Зірка', candy:'Льодяник', bauble:'Ялинкова куля', bell:'Дзвіночок',
+  sled:'Санчата', mailbox:'Скринька для листів', barrel:'Бочка', lantern:'Ліхтарик' };
+export function canDisguise(b) {
+  if (!b || !DISGUISE_KINDS[b.kind]) return false;
+  if (b.base && !HANGING.has(b.kind)) return false;
+  return Math.max(b.w,b.d) <= (b.kind === 'sculpture' ? 3 : 5.6);
+}
+export function propName(b) {
+  if (b.kind === 'gifts') return b.h < 1.3 ? 'Подарунок' : b.h > 2 ? 'Висока купа подарунків' : 'Купа подарунків';
+  return DISGUISE_KINDS[b.kind] || 'Предмет';
+}
+const propHeight = b => b.h-(b.base || 0);
+export function propHp(b) { return Math.max(45,Math.min(175,Math.round(45+b.w*b.d*propHeight(b)*9))); }
+// What a hider may turn into on this map: one entry per kind and size of object that is
+// there for real, so a copy always has look-alikes to stand next to. Gifts come in two colours.
+const KIND_ORDER = ['gifts','snowman','barrel','lantern','sled','mailbox','bench','pine','lamp','speaker','sculpture','stall','bauble','bell','star','wreath','stocking','candy'];
+export function propTypes(map) {
+  if (map.propTypes) return map.propTypes;
+  const groups = new Map();
+  map.solids.forEach((b,i) => {
+    if (!canDisguise(b)) return;
+    const dims = [Math.max(b.w,b.d),Math.min(b.w,b.d),propHeight(b)].map(v => v.toFixed(1)).join('x');
+    const key = `${b.kind}:${dims}:${['gifts','stall'].includes(b.kind) ? i%2 : 0}`;
+    if (!groups.has(key)) groups.set(key,{ i, kind:b.kind, count:0, size:b.w*b.d*propHeight(b) });
+    groups.get(key).count++;
+    map.solidType ||= [];
+    map.solidType[i] = groups.get(key).i;
+  });
+  const list = [...groups.values()].filter(g => g.count >= 2 || DECOR[g.kind])
+    .sort((a,b) => KIND_ORDER.indexOf(a.kind)-KIND_ORDER.indexOf(b.kind) || a.size-b.size);
+  map.propTypes = list.map(g => g.i);
+  // Labels tell look-alike entries apart: gift colour, then size when a name still repeats.
+  const labels = list.map(g => propName(map.solids[g.i])+(g.kind === 'gifts' ? (g.i%2 ? ' · бірюзові' : ' · червоні') : ''));
+  const sizes = ['менша','більша','найбільша'];
+  for (const label of new Set(labels)) {
+    const same = list.map((g,k) => [g,k]).filter(([,k]) => labels[k] === label).sort((a,b) => a[0].size-b[0].size);
+    if (same.length > 1) same.forEach(([,k],rank) => { labels[k] += ` · ${same.length === 2 ? ['менша','більша'][rank] : sizes[Math.min(2,Math.round(rank*2/(same.length-1)))]}`; });
+  }
+  map.propLabels = Object.fromEntries(list.map((g,k) => [g.i,labels[k]]));
+  return map.propTypes;
+}
+export function propLabel(map, index) { propTypes(map); return map.propLabels[index] || propName(map.solids[index]); }
+// The list entry that stands for any real object (so a bot copying the gift beside it gets that gift).
+export function propTypeOf(map, index) { propTypes(map); return map.solidType?.[index] ?? -1; }
+// Shape of a disguised player. rot: 0 as built, 1 turned 90 degrees, 2 lying flat (hanging decor only).
+// Hanging decor floats: no gravity, Space rises, C sinks.
+export function propShape(map, index, rot = 0) {
   const b = map.solids[index];
   if (!b) return null;
-  return { radius:Math.max(.3,Math.min(.85,Math.min(b.w,b.d)/2)), height:b.h, w:b.w, d:b.d };
+  const H = propHeight(b), turned = rot === 1, flat = rot === 2;
+  // Lying flat tips the decor over its thin side, so that side becomes the height.
+  const thinZ = b.d <= b.w;
+  const w = turned ? b.d : flat && !thinZ ? H : b.w, d = turned ? b.w : flat && thinZ ? H : b.d, height = flat ? Math.min(b.w,b.d) : H;
+  return { radius:Math.max(.3,Math.min(.85,Math.min(w,d)/2)), height, w, d, float:HANGING.has(b.kind), rots:HANGING.has(b.kind) ? 3 : 2 };
 }
 // The object a hider would turn into: the disguisable solid closest to the view
 // direction within reach. Shared by the server and the client's on-screen prompt.
@@ -632,9 +795,10 @@ function ceilingAbove(x,z,head,map,radius) {
   return ceiling;
 }
 
-for (const map of Object.values(MAPS)) {
+for (const [id,map] of Object.entries(MAPS)) {
   map.lamps = (map.lampPosts || LAMP_POSTS).filter(([x,z]) => map.solids.every(b => !overlaps(x,z,b,.6)));
   for (const [x,z] of map.lamps) map.solids.push(box(x,z,.3,.3,4.9,'lamp'));
+  decorate(map,id); // after the lamps (wires hang from them), before spawns (which then avoid the new objects)
   const clear = (x,z,gap=.85) => map.solids.every(b => Math.abs(x-b.x) > b.w/2+gap || Math.abs(z-b.z) > b.d/2+gap);
   const clearSpawns = map.spawns.filter(([x,z]) => clear(x,z));
   for (let z=-(map.size-3);!map.fixedSpawns && z<=map.size-3;z+=4.4) {
@@ -663,6 +827,7 @@ export function onIce(map,x,z) {
 export function move(p,input,map,dt) {
   const forward=input.forward || 0, side=input.side || 0, yaw=input.yaw || 0;
   const R = p.radius || PLAYER_RADIUS, tall = p.propH || STAND;
+  if (p.float) return hover(p,input,map,dt,R,tall);
   if (input.crouch && !p.propH) p.crouch = true;
   else if (p.crouch && !collides(p.x,p.y,p.z,map,R,tall)) p.crouch = false;
   const height = p.crouch ? CROUCH : tall;
@@ -712,6 +877,23 @@ export function move(p,input,map,dt) {
   p.pitch=input.pitch || 0;
 }
 
+// Hanging decor hovers anywhere: Space up, C down, W/A/S/D drift slowly; it stays put when idle.
+function hover(p, input, map, dt, R, tall) {
+  const forward = input.forward || 0, side = input.side || 0, yaw = input.yaw || 0;
+  const speed = 3.2/Math.max(1,Math.hypot(forward,side));
+  const vx = (Math.sin(yaw)*forward+Math.cos(yaw)*side)*speed, vz = (-Math.cos(yaw)*forward+Math.sin(yaw)*side)*speed;
+  const vy = (input.jump ? HIDE.fly : 0)-(input.crouch ? HIDE.fly : 0);
+  p.vx = vx; p.vz = vz; p.vy = vy; p.crouch = false;
+  if (!collides(p.x+vx*dt,p.y,p.z,map,R,tall)) p.x += vx*dt;
+  if (!collides(p.x,p.y,p.z+vz*dt,map,R,tall)) p.z += vz*dt;
+  const floor = floorBelow(p.x,p.z,p.y,map,R), top = Math.min(9,ceilingAbove(p.x,p.z,p.y+tall,map,R)-tall);
+  const y = Math.max(floor,Math.min(top,p.y+vy*dt));
+  if (!collides(p.x,y,p.z,map,R,tall)) p.y = y;
+  p.ground = p.y <= floor+.001;
+  p.hovering = !p.ground;
+  p.yaw = yaw;
+  p.pitch = input.pitch || 0;
+}
 function rayBox(origin, ray, min, max, limit) {
   let near = 0;
   let far = limit;
@@ -946,7 +1128,7 @@ export class Match {
       iceUntil:0, flashUntil:0, grenadeType:p.stock.findIndex(Boolean) < 0 ? 0 : p.stock.findIndex(Boolean), reloadAt: 0, nextShot: 0, respawnAt: 0,
       recoil:0, shieldUntil:this.mode === 'bomb' ? 0 : this.time+SHIELD, streak:0, act:0, waiting:false, scoped:0, watch:null, holdSite:null,
       spawnSeq:(p.spawnSeq || 0)+1, snowHits:null, lastToss:p.input.toss || 0, presses:p.input.presses || ZERO_PRESSES, botThink:0, path:null, route:null, hold:null,
-      prop:-1, radius:0, propH:0, maxHp:100, propAt:0, useHeld:false, usePending:false, hideSpot:null, settled:false, lastHp:undefined, sus:null, probeAt:0, probe:null, tour:null, heard:null, targetId:null });
+      prop:-1, propRot:0, radius:0, propH:0, float:false, hovering:false, maxHp:100, propAt:0, propWant:-1, rotPending:false, whistlePending:false, whistleAt:0, out:false, hideSpot:null, settled:false, lastHp:undefined, sus:null, probeAt:0, probe:null, tour:null, heard:null, targetId:null });
     if (this.mode === 'hide') p.shieldUntil = 0;
     p.input = { ...p.input, weapon };
     if (this.mode === 'dm') p.armor = 100; // casual: everyone spawns in kevlar in deathmatch
@@ -974,7 +1156,10 @@ export class Match {
       grenadeType:Number.isInteger(data.grenadeType) && GRENADES[data.grenadeType] ? data.grenadeType : p.grenadeType,
       seq:num(data.seq), presses,
     };
-    if (Number.isSafeInteger(data.useTaps) && data.useTaps > (p.useTaps || 0) && data.useTaps <= 1e9) { p.useTaps = data.useTaps; p.usePending = true; }
+    // Hide and seek controls arrive as counters, so a quick tap is never lost between packets.
+    if (Number.isSafeInteger(data.propSeq) && data.propSeq > (p.propSeq || 0) && data.propSeq <= 1e9 && Number.isSafeInteger(data.propWant)) { p.propSeq = data.propSeq; p.propWant = data.propWant; }
+    if (Number.isSafeInteger(data.rotSeq) && data.rotSeq > (p.rotSeq || 0) && data.rotSeq <= 1e9) { p.rotSeq = data.rotSeq; p.rotPending = true; }
+    if (Number.isSafeInteger(data.whistleSeq) && data.whistleSeq > (p.whistleSeq || 0) && data.whistleSeq <= 1e9) { p.whistleSeq = data.whistleSeq; p.whistlePending = true; }
     p.lastInput = this.time;
   }
 
@@ -994,28 +1179,48 @@ export class Match {
   }
 
   // Hide and seek: turn a hider into a copy of map object `index`, keeping the share of health.
-  disguise(p, index) {
+  // Hide and seek: turn a hider into an entry of the map's list (any real object maps to its entry),
+  // keeping the share of health. rot keeps its value when the new object can turn the same way.
+  disguise(p, index, rot = p.propRot || 0) {
+    index = propTypeOf(this.map,index);
     const b = this.map.solids[index];
-    if (this.mode !== 'hide' || p.role !== 'H' || p.hp <= 0 || !canDisguise(b) || p.prop === index) return false;
+    if (this.mode !== 'hide' || p.role !== 'H' || p.hp <= 0 || !canDisguise(b)) return false;
+    if (p.prop === index && (p.propRot || 0) === rot) return false;
     if (this.time < p.propAt) return false;
-    const shape = propShape(this.map,index);
+    const shape = propShape(this.map,index,rot % propShape(this.map,index).rots);
+    rot = rot % shape.rots;
     if (collides(p.x,p.y,p.z,this.map,shape.radius,shape.height)) {
-      // Pressed right against the object (or a wall): step to the nearest spot where the copy fits,
+      // Pressed right against something: step to the nearest spot where the copy fits,
       // at most 1.5 m away and never through a wall.
       const spot = this.freeSpot(p,shape);
-      if (!spot) { this.event('nodisguise',{ to:p.id }); p.propAt = this.time+.6; return false; }
+      if (!spot) { this.event('nodisguise',{ to:p.id }); p.propAt = this.time+.4; return false; }
       p.x = spot[0]; p.z = spot[1]; p.vx = p.vz = 0;
     }
     const max = propHp(b);
     p.hp = Math.max(1,Math.round(p.hp/(p.maxHp || 100)*max));
     p.maxHp = max;
+    const changed = p.prop !== index;
     p.prop = index;
+    p.propRot = rot;
     p.radius = shape.radius;
     p.propH = shape.height;
+    p.float = shape.float;
     p.crouch = false;
-    p.propAt = this.time+1.5;
-    this.event('disguise',{ to:p.id, k:b.kind, i:index });
+    if (!p.float) p.hovering = false;
+    p.propAt = this.time+.25;
+    if (changed) this.event('disguise',{ to:p.id, k:b.kind, i:index });
     return true;
+  }
+
+  // F: a hider whistles. Everyone hears where it came from; a whistle now and then earns a point.
+  whistle(p) {
+    if (this.mode !== 'hide' || p.role !== 'H' || p.hp <= 0 || this.phase !== 'seek' && this.phase !== 'hide') return;
+    if (this.time < (p.whistleAt || 0)) return;
+    p.whistleAt = this.time+HIDE.whistle;
+    const scored = this.phase === 'seek' && this.time >= (p.whistlePts || 0);
+    if (scored) { p.pts = (p.pts || 0)+1; p.whistlePts = this.time+HIDE.whistlePoints; }
+    this.event('whistle',{ to:p.id, x:Math.round(p.x*10)/10, y:Math.round(p.y*10)/10, z:Math.round(p.z*10)/10, pt:scored ? 1 : 0 });
+    this.jingles.push({ x:p.x, z:p.z, at:this.time });
   }
 
   // category: 'weapon' with a WEAPONS index, 'equip' with an EQUIPMENT key, 'ammo' with 1 or 2.
@@ -1213,8 +1418,8 @@ export class Match {
       for (const other of this.players.values()) {
         if (other === p || other.hp <= 0) continue;
         if (this.mode === 'hide' && other.role === p.role) continue;
-        const prop = other.prop >= 0 ? this.map.solids[other.prop] : null;
-        const top = other.y + (prop ? prop.h : other.crouch ? 1.4 : 1.93);
+        const prop = other.prop >= 0 ? propShape(this.map,other.prop,other.propRot || 0) : null;
+        const top = other.y + (prop ? prop.height : other.crouch ? 1.4 : 1.93);
         const hw = prop ? prop.w/2 : .39, hd = prop ? prop.d/2 : .39;
         const hit = rayBox(origin, ray, [other.x - hw, other.y, other.z - hd], [other.x + hw, top, other.z + hd], length);
         if (hit < length) {
@@ -1261,16 +1466,17 @@ export class Match {
         // A find refills the seeker's spare shells and rounds.
         for (const index of [attacker.primary,attacker.secondary]) if (index >= 0) attacker.reserve[index] = WEAPONS[index].reserve;
       }
-      victim.role = 'S';
-      victim.respawnAt = this.time + HIDE.respawn;
+      // Found: watches the rest of the round and plays again in the next one.
+      victim.out = true;
+      victim.respawnAt = Infinity;
       this.event('found',{ from:attacker?.name || '', fromId:attacker?.id, to:victim.name, toId:victim.id, k:prop ? propName(prop) : '' });
     } else {
-      victim.respawnAt = this.time + (info.penalty ? HIDE.out : HIDE.respawn);
+      victim.respawnAt = this.time + (info.penalty ? HIDE.out : 3);
       if (!attacker) victim.st.self++;
     }
     this.event('frag', { from: attacker?.name || (info.penalty ? 'Хибні постріли' : 'Вибух'), to: victim.name, fromId:attacker?.id, toId:victim.id,
       w:info.w ?? -1, hs:0, multi:0, streak:0, hide:1 });
-    victim.prop = -1; victim.radius = 0; victim.propH = 0;
+    victim.prop = -1; victim.radius = 0; victim.propH = 0; victim.float = false; victim.hovering = false;
   }
 
   slash(p, w) {
@@ -1484,7 +1690,7 @@ export class Match {
     const map = this.map, solids = map.solids, out = [];
     const taken = [...this.players.values()].filter(q => q !== p && q.hideSpot).map(q => q.hideSpot);
     solids.forEach((b,i) => {
-      if (!canDisguise(b)) return;
+      if (!canDisguise(b) || HANGING.has(b.kind) || propTypeOf(map,i) < 0) return; // bots hide on the ground
       const twins = solids.filter(c => c.kind === b.kind && Math.abs(c.w-b.w) < .3 && Math.abs(c.d-b.d) < .3 && Math.abs(c.h-b.h) < .3).length;
       const weight = (b.kind === 'stall' ? .3 : b.kind === 'lamp' ? .5 : 1)*Math.min(4,twins);
       for (const [ox,oz] of [[b.w+.3,0],[-(b.w+.3),0],[0,b.d+.3],[0,-(b.d+.3)]]) {
@@ -1546,9 +1752,14 @@ export class Match {
           if (!collides(spot.x,p.y,spot.z,map,propShape(map,spot.i).radius,map.solids[spot.i].h)) { p.x = spot.x; p.z = spot.z; p.vx = p.vz = 0; }
         }
       }
-      if (spot && p.settled && p.prop !== spot.i) {
-        if (!this.disguise(p,spot.i) && this.time > p.propAt) p.settled = false, p.hideSpot = null;
+      if (spot && p.settled && p.prop !== propTypeOf(map,spot.i)) {
+        // Copy the list entry of the twin and turn it the same way the twin stands.
+        const type = map.solids[propTypeOf(map,spot.i)], twin = map.solids[spot.i];
+        const rot = Math.abs(type.w-twin.w) > .05 ? 1 : 0;
+        if (!this.disguise(p,spot.i,rot) && this.time > p.propAt) p.settled = false, p.hideSpot = null;
       }
+      // Now and then a settled bot whistles, like people do for the extra point.
+      if (p.settled && p.prop >= 0 && this.phase === 'seek' && Math.random() < dt/45) this.whistle(p);
       if (p.settled) { input.forward = 0; input.side = 0; }
       p.input = input; p.botX = p.x; p.botZ = p.z;
       return;
@@ -2042,7 +2253,7 @@ export class Match {
     this.grenades = [];
     this.rockets = [];
     this.smokes = [];
-    for (const p of all) { this.resetLoadout(p); p.hp = 0; }
+    for (const p of all) { this.resetLoadout(p); p.hp = 0; p.out = false; }
     // Seekers first, so hiders are placed away from them.
     for (const p of order) this.spawn(p);
     this.phase = 'hide';
@@ -2079,7 +2290,7 @@ export class Match {
     }
     if (all.length < 2) {
       this.phase = 'warmup';
-      for (const p of all) { p.role = 'H'; if (p.hp <= 0) p.respawnAt = this.time+1; }
+      for (const p of all) { p.role = 'H'; p.out = false; if (p.hp <= 0) p.respawnAt = this.time+1; }
       this.event('warmup',{});
       return;
     }
@@ -2148,17 +2359,15 @@ export class Match {
         this.mode === 'hide' && p.role === 'S' && this.phase === 'hide';
       if (frozen) input = { ...input, forward:0, side:0, jump:false, fire:false, presses:p.presses };
       if (this.mode === 'hide') {
-        // Hiders have no weapons; E turns them into the object they look at.
+        // Hiders have no weapons. Q/E pick an object from the map's list, R turns it, F whistles.
         if (p.role === 'H') {
           input = { ...input, fire:false, presses:[p.presses[0],...(input.presses || p.presses).slice(1)] };
-          const pressed = input.use && !p.useHeld || p.usePending;
-          p.useHeld = Boolean(input.use);
-          p.usePending = false;
-          if (pressed && !p.bot) { const target = disguiseTarget(this.map,{ ...p, yaw:input.yaw ?? p.yaw, pitch:input.pitch ?? p.pitch }); if (target >= 0) this.disguise(p,target); }
-          if (p.prop >= 0) input = { ...input, crouch:false };
+          if (!p.bot && p.propWant >= 0 && this.time >= p.propAt) { this.disguise(p,p.propWant); p.propWant = -1; }
+          if (p.rotPending && p.prop >= 0 && this.time >= p.propAt) { p.rotPending = false; this.disguise(p,p.prop,((p.propRot || 0)+1)%propShape(this.map,p.prop).rots); }
+          if (p.whistlePending) { p.whistlePending = false; this.whistle(p); }
         } else if (this.phase !== 'seek') input = { ...input, fire:false, presses:[p.presses[0],...(input.presses || p.presses).slice(1)] };
       }
-      p.usePending = false; // a tap of E counts only for the step it arrives in
+      if (p.role !== 'H') { p.propWant = -1; p.rotPending = false; p.whistlePending = false; }
       const presses = input.presses || p.presses;
       const firePressed = presses[0] > p.presses[0];
       const jumpPressed = presses[1] > p.presses[1];
@@ -2297,7 +2506,7 @@ export class Match {
         x: f(p.x), y: f(p.y), z: f(p.z), yaw: f(p.yaw), pitch: f(p.pitch), vx:f(p.vx), vz:f(p.vz), vy: f(p.vy), ground: p.ground,
         c:p.crouch, hp:p.hp, ar:Math.round(p.armor || 0), hm:p.helmet, kit:p.kit, k:p.kills, d:p.deaths,
         w:p.weapon, a:p.ammo[p.weapon], res:p.reserve[p.weapon] ?? 0, pri:p.primary, sec:p.secondary,
-        cash:p.cash, stock:[...p.stock], ro:p.role, pr:p.prop ?? -1, mh:p.maxHp || 100, pts:p.pts || 0, bo:p.boost || 0, gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, fl:p.flashLen || 0, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
+        cash:p.cash, stock:[...p.stock], ro:p.role, pr:p.prop ?? -1, po:p.propRot || 0, out:p.out ? 1 : 0, hv:p.hovering ? 1 : 0, mh:p.maxHp || 100, pts:p.pts || 0, bo:p.boost || 0, gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, fl:p.flashLen || 0, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
         rc:f(p.recoil || 0), sc:p.scoped, team:p.team, act:f(p.act || 0), wait:p.waiting, reload: p.reloadAt, s: p.spawnSeq, respawn: p.respawnAt, ack: p.input.seq || 0 })),
       n: this.grenades.map(({ id, kind, x, y, z }) => ({ id, kind, x:f(x), y:f(y), z:f(z) })), e:this.events,
       rk: this.rockets.map(({ id, x, y, z, dx, dy, dz }) => ({ id, x:f(x), y:f(y), z:f(z), dx:f(dx), dy:f(dy), dz:f(dz) })),

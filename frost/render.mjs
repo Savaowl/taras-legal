@@ -5,6 +5,14 @@ import { multiply, readCharacter } from './character-model.mjs';
 const TAU = Math.PI * 2;
 const rgb = hex => Array.isArray(hex) ? hex : [((hex >> 16) & 255) / 255, ((hex >> 8) & 255) / 255, (hex & 255) / 255];
 const tint = (hex, amount) => rgb(hex).map(c => c * amount);
+const cross3 = (a, b) => [a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm3 = v => { const l = Math.hypot(...v) || 1; return [v[0]/l,v[1]/l,v[2]/l]; };
+const LIGHT = norm3([-.35,.8,.45]);
+const shade = n => .62+.38*Math.max(0,n[0]*LIGHT[0]+n[1]*LIGHT[1]+n[2]*LIGHT[2]);
+const circle = (c, r, u, v, count = 16, from = 0, to = TAU) => Array.from({ length:count },(_,k) => {
+  const a = from+(to-from)*k/(count-(to-from >= TAU-1e-6 ? 0 : 1));
+  return [c[0]+(u[0]*Math.cos(a)+v[0]*Math.sin(a))*r,c[1]+(u[1]*Math.cos(a)+v[1]*Math.sin(a))*r,c[2]+(u[2]*Math.cos(a)+v[2]*Math.sin(a))*r];
+});
 const ornament = [0xffc866, 0xff7974, 0x61edd5, 0xe1f49d];
 const coats = [0xd95f5d, 0x4aa99a, 0xc29862, 0x927cae];
 const SNOW = 0xe9f2f7;
@@ -90,6 +98,45 @@ class Mesh {
     this.quad([a[0],a[1]-size,a[2]-size], [a[0],a[1]+size,a[2]+size], [b[0],b[1]+size,b[2]+size], [b[0],b[1]-size,b[2]-size], color);
   }
 
+  // Round shapes for ornaments and props. There are no normals in this renderer: each facet is
+  // shaded by its direction against a fixed light from above, like box() and taper() do.
+  ball(x, y, z, r, color, seg = 10, rings = 7, squash = 1) {
+    const P = (a, b) => [x+Math.cos(a)*Math.sin(b)*r, y+Math.cos(b)*r*squash, z+Math.sin(a)*Math.sin(b)*r];
+    for (let j = 0; j < rings; j++) {
+      const b0 = j*Math.PI/rings, b1 = (j+1)*Math.PI/rings, bm = (b0+b1)/2;
+      for (let i = 0; i < seg; i++) {
+        const a0 = i*TAU/seg, a1 = (i+1)*TAU/seg, am = (a0+a1)/2;
+        const c = tint(color,shade([Math.cos(am)*Math.sin(bm),Math.cos(bm),Math.sin(am)*Math.sin(bm)]));
+        this.quad(P(a0,b0),P(a1,b0),P(a1,b1),P(a0,b1),c);
+      }
+    }
+  }
+
+  // A round tube along a path (wreaths, candy canes, sled runners, sticks). radius and color may be
+  // functions of the position along the path (0..1) for tapering and stripes.
+  tube(path, radius, color, sides = 6, closed = false) {
+    const pts = closed ? [...path,path[0]] : path, n = pts.length, rings = [], dirs = [];
+    for (let i = 0; i < n; i++) {
+      const a = pts[closed ? (i-1+path.length)%path.length : Math.max(0,i-1)], b = pts[closed ? (i+1)%path.length : Math.min(n-1,i+1)];
+      const t = norm3([b[0]-a[0],b[1]-a[1],b[2]-a[2]]);
+      const u = norm3(cross3(t,Math.abs(t[1]) < .9 ? [0,1,0] : [1,0,0])), v = cross3(t,u);
+      const r = typeof radius === 'function' ? radius(i/(n-1)) : radius;
+      const ring = [], dir = [];
+      for (let k = 0; k < sides; k++) {
+        const ang = k*TAU/sides, d = [u[0]*Math.cos(ang)+v[0]*Math.sin(ang),u[1]*Math.cos(ang)+v[1]*Math.sin(ang),u[2]*Math.cos(ang)+v[2]*Math.sin(ang)];
+        ring.push([pts[i][0]+d[0]*r,pts[i][1]+d[1]*r,pts[i][2]+d[2]*r]); dir.push(d);
+      }
+      rings.push(ring); dirs.push(dir);
+    }
+    for (let i = 0; i < n-1; i++) {
+      const col = typeof color === 'function' ? color((i+.5)/(n-1)) : color;
+      for (let k = 0; k < sides; k++) {
+        const k2 = (k+1)%sides, d = dirs[i][k];
+        this.quad(rings[i][k],rings[i][k2],rings[i+1][k2],rings[i+1][k],tint(col,shade(d)));
+      }
+    }
+  }
+
   // Camera-facing soft sprite used for glows, smoke and blob shadows.
   sprite(p, size, color, right, up) {
     const r = right.map(v => v*size), u = up.map(v => v*size);
@@ -117,11 +164,18 @@ class Mesh {
 
 function gift(mesh, x, y, z, w, h, d, color, ribbon) {
   mesh.box(x, y, z, w, h, d, color);
-  mesh.box(x, y + h * 0.88, z, w + 0.05, 0.14, d + 0.05, color);
+  mesh.box(x, y + h * 0.88, z, w + 0.05, 0.14, d + 0.05, tint(color,1.08));    // lid with an overhang
   mesh.box(x, y, z, w * 0.16, h + 0.16, d + 0.062, ribbon);
   mesh.box(x, y, z, w + 0.062, h + 0.16, d * 0.14, ribbon);
-  mesh.box(x - w * 0.11, y + h + 0.15, z, w * 0.24, 0.11, 0.12, ribbon, 0.45);
-  mesh.box(x + w * 0.11, y + h + 0.15, z, w * 0.24, 0.11, 0.12, ribbon, -0.45);
+  // A real bow: two loops, a knot and two tails over the edge.
+  const top = y + h + 0.16, loop = Math.min(w, d) * 0.13 + 0.05;
+  for (const side of [-1, 1]) {
+    mesh.tube(circle([x + side * loop * 0.95, top + loop * 0.62, z], loop, [1, 0, 0], [0, 1, 0], 12), 0.035, ribbon, 5, true);
+    mesh.tube([[x, top, z], [x + side * w * 0.12, top - 0.02, z + d * 0.18], [x + side * w * 0.16, top - 0.2, z + d * 0.5 + 0.04]], 0.03, ribbon, 4);
+  }
+  mesh.ball(x, top + 0.03, z, 0.06, ribbon, 6, 4);
+  // Name tag on a string.
+  mesh.box(x + w * 0.3, y + h * 0.55, z + d / 2 + 0.04, 0.16, 0.1, 0.01, 0xf4ead2);
   mesh.box(x + w*.18, y + h + .02, z - d*.12, w*.5, .07, d*.6, SNOW);
 }
 
@@ -138,22 +192,194 @@ function lights(mesh, x1, z1, x2, z2, y, count, sag) {
   }
 }
 
+// ---- Festive decor (see DECOR in arena.mjs). Flat pieces face along their thin side. ----
+const RED = 0xc8323f, GOLD = 0xf2c14e, PINE = 0x1f5a3e, PINE2 = 0x2f7a52, COAL = 0x1c2128;
+const BAUBLES = [0xd23a4a,0xf2c14e,0x3f7ee8,0xd9e2ec,0x9a4fd6,0x2fb58f];
+function decorFrame(b) {
+  const base = b.base || 0, H = b.h-base, facingZ = b.d <= b.w;
+  const u = facingZ ? [1,0,0] : [0,0,1], n = facingZ ? [0,0,1] : [1,0,0];
+  const at = (du, y, dn = 0) => [b.x+u[0]*du+n[0]*dn, base+y, b.z+u[2]*du+n[2]*dn];
+  // A box laid out in the decor's own plane: du/dv from the centre bottom, wu wide, hv tall, t thick.
+  const pbox = (mesh, du, y, wu, hv, t, color, dn = 0) => {
+    const [x,,z] = at(du,0,dn);
+    if (facingZ) mesh.box(x,base+y,z,wu,hv,t,color); else mesh.box(x,base+y,z,t,hv,wu,color);
+  };
+  return { base, H, W:Math.max(b.w,b.d), T:Math.min(b.w,b.d), u, n, at, pbox };
+}
+function wreath(mesh, b, i) {
+  const f = decorFrame(b), c = f.at(0,f.H/2), R = Math.min(f.W,f.H)*.34;
+  mesh.paint(NEEDLES,() => {
+    mesh.tube(circle(c,R,f.u,[0,1,0],22),.1,PINE,7,true);
+    mesh.tube(circle(f.at(0,f.H/2,.05),R*.86,f.u,[0,1,0],20),.07,PINE2,5,true);
+    // Tufts of needles sticking out all round.
+    for (let k = 0; k < 26; k++) {
+      const a = k/26*TAU, out = k%2 ? 1.32 : .7, lift = (k%3-1)*.06;
+      const p = [c[0]+f.u[0]*Math.cos(a)*R*out+f.n[0]*lift,c[1]+Math.sin(a)*R*out,c[2]+f.u[2]*Math.cos(a)*R*out+f.n[2]*lift];
+      mesh.tube([[c[0]+f.u[0]*Math.cos(a)*R,c[1]+Math.sin(a)*R,c[2]+f.u[2]*Math.cos(a)*R],p],t => .05*(1-t)+.01,k%2 ? PINE : PINE2,4);
+    }
+  });
+  mesh.tube(circle(c,R,f.u,[0,1,0],10,Math.PI*.15,Math.PI*.85),.05,SNOW,4);
+  mesh.with(GLOSS,() => {
+    for (let k = 0; k < 7; k++) { const a = .3+k*.82; mesh.ball(c[0]+f.u[0]*Math.cos(a)*R+f.n[0]*.12,c[1]+Math.sin(a)*R,c[2]+f.u[2]*Math.cos(a)*R+f.n[2]*.12,.05,k%3 ? RED : GOLD,6,4); }
+  });
+  // Red bow at the bottom: two loops, a knot and two tails.
+  const knot = [c[0]+f.n[0]*.1,c[1]-R,c[2]+f.n[2]*.1];
+  for (const side of [-1,1]) {
+    mesh.tube(circle([knot[0]+f.u[0]*side*.12,knot[1]+.02,knot[2]+f.u[2]*side*.12],.1,f.u,[0,1,0],10),.03,i%2 ? RED : GOLD,5,true);
+    mesh.tube([knot,[knot[0]+f.u[0]*side*.1,knot[1]-.2,knot[2]+f.u[2]*side*.1],[knot[0]+f.u[0]*side*.16,knot[1]-.3,knot[2]+f.u[2]*side*.16]],.025,i%2 ? RED : GOLD,4);
+  }
+  mesh.ball(...knot,.05,i%2 ? RED : GOLD,6,4);
+}
+function stocking(mesh, b, i) {
+  const f = decorFrame(b), main = i%3 === 0 ? RED : i%3 === 1 ? 0x2c7a4e : 0x2f5fb8, t = f.T*.8;
+  mesh.paint(PAPER,() => {
+    f.pbox(mesh,-.05,.2,.26,.42,t,main);                  // leg
+    f.pbox(mesh,.06,.06,.42,.18,t,main);                  // foot
+    f.pbox(mesh,-.05,.3,.27,.05,t+.01,0xf4f1ea);          // stripes
+    f.pbox(mesh,-.05,.45,.27,.05,t+.01,0xf4f1ea);
+    f.pbox(mesh,.22,.06,.1,.18,t+.01,0xf4f1ea);           // toe
+    f.pbox(mesh,-.18,.05,.1,.12,t+.01,0xf4f1ea);          // heel
+  });
+  mesh.paint(SNOWY,() => f.pbox(mesh,-.05,.6,.34,.14,t+.05,SNOW)); // fluffy cuff
+  mesh.tube(circle(f.at(-.15,.72),.05,f.u,[0,1,0],8),.012,0x5a3e2c,4,true); // hanging loop
+  mesh.with(GLOSS,() => mesh.ball(...f.at(-.05,.62,t/2+.03),.035,GOLD,6,4));
+}
+function star(mesh, b, i) {
+  const f = decorFrame(b), c = f.at(0,f.H*.47), R = Math.min(f.W,f.H)*.47, r = R*.42, t = f.T*.5;
+  const point = (k, dn) => { const a = Math.PI/2+k*Math.PI/5, rr = k%2 ? r : R; return [c[0]+f.u[0]*Math.cos(a)*rr+f.n[0]*dn,c[1]+Math.sin(a)*rr,c[2]+f.u[2]*Math.cos(a)*rr+f.n[2]*dn]; };
+  const gold = i%2 ? GOLD : 0xf6e7a6;
+  mesh.with(GLOSS,() => {
+    for (let k = 0; k < 10; k++) {
+      // Each point is a little pyramid: raised centre gives the star its facets.
+      const front = [c[0]+f.n[0]*t,c[1],c[2]+f.n[2]*t], back = [c[0]-f.n[0]*t,c[1],c[2]-f.n[2]*t];
+      mesh.tri(front,point(k,0),point(k+1,0),tint(gold,k%2 ? 1.05 : .86));
+      mesh.tri(back,point(k,0),point(k+1,0),tint(gold,k%2 ? .8 : .7));
+    }
+  });
+  mesh.line(f.at(0,f.H*.47+R),f.at(0,f.H),.01,0x5a3e2c);
+  mesh.with(GLOW,() => mesh.ball(...c,.06,0xfff3c4,6,4));
+  mesh.bulbs.push([c[0],c[1],c[2],0xffe08a,.5]);
+}
+function candy(mesh, b, i) {
+  const f = decorFrame(b), r = .055;
+  const path = [f.at(0,.05),f.at(0,.62)];
+  for (let k = 1; k <= 8; k++) { const a = Math.PI*k/8; path.push(f.at(-.12+Math.cos(a)*.12,.62+Math.sin(a)*.14)); }
+  mesh.with(GLOSS,() => mesh.tube(path,r,t => Math.floor(t*14)%2 ? 0xf4f1ea : (i%2 ? RED : 0x2c9a5a),7));
+  mesh.ball(...path[0],r,0xf4f1ea,6,4);
+}
+function bauble(mesh, b, i) {
+  const f = decorFrame(b), R = Math.min(b.w,b.d)*.46, cy = f.base+R+.02, color = BAUBLES[i%BAUBLES.length];
+  mesh.with(GLOSS,() => {
+    mesh.ball(b.x,cy,b.z,R,color,12,8);
+    mesh.tube(circle([b.x,cy,b.z],R*1.01,[1,0,0],[0,0,1],18),.018,i%2 ? 0xf4f1ea : GOLD,4,true);
+    mesh.taper(b.x,cy+R*.92,b.z,R*.28,R*.24,.08,GOLD,8);
+  });
+  mesh.tube(circle([b.x,cy+R+.14,b.z],.05,[1,0,0],[0,1,0],8),.012,0x8a7a5a,4,true);
+  mesh.line([b.x,cy+R+.19,b.z],[b.x,b.h,b.z],.008,0x445362);
+}
+function bell(mesh, b, i) {
+  const base = b.base || 0, R = Math.min(b.w,b.d)*.46, color = i%2 ? GOLD : 0xd9dfe6;
+  mesh.with(GLOSS,() => {
+    mesh.taper(b.x,base+.06,b.z,R,R*.9,.06,color,12);
+    mesh.taper(b.x,base+.12,b.z,R*.9,R*.52,.26,color,12);
+    mesh.taper(b.x,base+.38,b.z,R*.52,R*.2,.08,color,12);
+    mesh.ball(b.x,base+.05,b.z,.06,0x8a6a2a,6,4);
+  });
+  // Ribbon bow and two holly leaves on top.
+  for (const s2 of [-1,1]) {
+    mesh.tube(circle([b.x+s2*.08,base+.5,b.z],.06,[1,0,0],[0,1,0],10),.018,RED,4,true);
+    mesh.box(b.x+s2*.07,base+.44,b.z+.04,.12,.02,.06,0x2c7a4e,s2*.5);
+  }
+  mesh.ball(b.x,base+.48,b.z,.03,RED,6,4);
+  mesh.line([b.x,base+.52,b.z],[b.x,b.h,b.z],.008,0x445362);
+}
+function sled(mesh, b, i) {
+  const along = b.w >= b.d, L = Math.max(b.w,b.d), Wd = Math.min(b.w,b.d);
+  const P = (a, y, s2) => along ? [b.x+a,y,b.z+s2] : [b.x+s2,y,b.z+a];
+  const runner = i%2 ? 0x8f2f2a : 0x3b4f63, wood = 0xb5733f;
+  for (const s2 of [-Wd*.38,Wd*.38]) {
+    const path = [P(-L/2+.05,.04,s2)];
+    for (let k = 0; k <= 6; k++) path.push(P(L/2-.25+Math.sin(k/6*Math.PI*.9)*.2,.04+(1-Math.cos(k/6*Math.PI*.9))*.18,s2));
+    mesh.with(GLOSS,() => mesh.tube(path,.03,runner,5));
+    for (const a of [-L*.32,0,L*.28]) mesh.line(P(a,.04,s2),P(a,.3,s2),.025,runner);
+  }
+  mesh.paint(PLANK,() => {
+    for (let k = 0; k < 5; k++) { const a = -L*.4+k*L*.17; const c = P(a,.3,0); mesh.box(c[0],c[1],c[2],along ? L*.13 : Wd*.95,.05,along ? Wd*.95 : L*.13,k%2 ? wood : 0xc58650); }
+    for (const s2 of [-Wd*.44,Wd*.44]) { const c = P(-.05,.36,s2); mesh.box(c[0],c[1],c[2],along ? L*.82 : .05,.06,along ? .05 : L*.82,0x8a5432); }
+  });
+  mesh.tube([P(L/2-.08,.4,0),P(L/2+.06,.28,.05),P(L/2,.1,.12)],.012,0xd9c79a,4);
+  mesh.paint(SNOWY,() => { const c = P(-.1,.35,0); mesh.box(c[0],c[1],c[2],along ? L*.5 : Wd*.6,.04,along ? Wd*.6 : L*.5,SNOW); });
+}
+function mailbox(mesh, b, i) {
+  const along = b.w >= b.d, W = Math.max(b.w,b.d)*.9, D = Math.min(b.w,b.d)*.85, red = 0xc62f35;
+  mesh.box(b.x,0,b.z,.1,.42,.1,0x2a2f38);
+  mesh.box(b.x,0,b.z,.34,.04,.3,0x2a2f38);
+  mesh.paint(PANEL,() => mesh.box(b.x,.42,b.z,along ? W : D,.62,along ? D : W,red));
+  // Rounded roof as a half cylinder.
+  const len = along ? D : W, R = (along ? W : D)/2;
+  for (let k = 0; k < 8; k++) {
+    const a0 = k/8*Math.PI, a1 = (k+1)/8*Math.PI;
+    const p = (a, s2) => along ? [b.x+Math.cos(a)*R,1.04+Math.sin(a)*R*.5,b.z+s2*len/2] : [b.x+s2*len/2,1.04+Math.sin(a)*R*.5,b.z+Math.cos(a)*R];
+    mesh.quad(p(a0,-1),p(a1,-1),p(a1,1),p(a0,1),tint(red,shade(along ? [Math.cos((a0+a1)/2),Math.sin((a0+a1)/2),0] : [0,Math.sin((a0+a1)/2),Math.cos((a0+a1)/2)])));
+    mesh.tri([along ? b.x : b.x-len/2,1.04,along ? b.z-len/2 : b.z],p(a0,-1),p(a1,-1),tint(red,.85));
+    mesh.tri([along ? b.x : b.x+len/2,1.04,along ? b.z+len/2 : b.z],p(a0,1),p(a1,1),tint(red,.85));
+  }
+  mesh.paint(SNOWY,() => mesh.box(b.x,1.04+R*.48,b.z,along ? W*.6 : len*.9,.06,along ? len*.9 : W*.6,SNOW));
+  const front = along ? [b.x,0,b.z+D/2+.01] : [b.x+D/2+.01,0,b.z];
+  mesh.box(front[0],.86,front[2],along ? W*.6 : .03,.06,along ? .03 : W*.6,COAL);       // letter slot
+  mesh.with(GLOSS,() => mesh.box(front[0],.58,front[2],along ? .16 : .03,.16,along ? .03 : .16,GOLD)); // emblem
+  mesh.box(front[0],.48,front[2],along ? W*.7 : .02,.03,along ? .02 : W*.7,GOLD);
+}
+function barrel(mesh, b, i) {
+  const R = Math.min(b.w,b.d)*.44, wood = i%2 ? 0x8a5432 : 0x9c6236;
+  mesh.paint(PLANK,() => {
+    mesh.taper(b.x,0,b.z,R*.88,R,.3,wood,12);
+    mesh.taper(b.x,.3,b.z,R,R,.36,wood,12);
+    mesh.taper(b.x,.66,b.z,R,R*.88,.3,wood,12);
+  });
+  for (const [y,rr] of [[.06,.9],[.28,1],[.66,1],[.88,.9]]) mesh.taper(b.x,y,b.z,R*rr+.015,R*rr+.015,.05,0x3a3f45,12);
+  mesh.paint(PLANK,() => mesh.taper(b.x,.94,b.z,R*.86,R*.86,.02,0x6e4326,12));
+  mesh.paint(SNOWY,() => mesh.taper(b.x,.96,b.z,R*.8,R*.45,.08,SNOW,10));
+}
+function lantern(mesh, b, i) {
+  const s2 = Math.min(b.w,b.d)*.7;
+  mesh.box(b.x,0,b.z,s2+.06,.06,s2+.06,0x2a2f38);
+  mesh.with(GLOW,() => mesh.box(b.x,.06,b.z,s2*.8,.34,s2*.8,i%2 ? 0xffc46b : 0xffb057));
+  for (const [dx,dz] of [[-1,-1],[1,-1],[1,1],[-1,1]]) mesh.box(b.x+dx*s2/2,.06,b.z+dz*s2/2,.03,.36,.03,0x2a2f38);
+  mesh.box(b.x,.4,b.z,s2+.04,.04,s2+.04,0x2a2f38);
+  mesh.taper(b.x,.44,b.z,s2*.72,s2*.12,.16,0x2a2f38,4,Math.PI/4);
+  mesh.tube(circle([b.x,.66,b.z],.05,[1,0,0],[0,1,0],8),.012,0x2a2f38,4,true);
+  mesh.paint(SNOWY,() => mesh.taper(b.x,.5,b.z,s2*.45,s2*.1,.06,SNOW,4,Math.PI/4));
+  mesh.bulbs.push([b.x,.24,b.z,0xffb45a,.9]);
+}
 function snowman(mesh, { x, z }, n) {
-  mesh.taper(x,0,z,.46,.4,.6,SNOW,10);
-  mesh.taper(x,.55,z,.4,.33,.12,SNOW,10);
-  mesh.taper(x,.62,z,.36,.3,.5,SNOW,10);
-  mesh.taper(x,1.08,z,.3,.25,.1,SNOW,10);
-  mesh.taper(x,1.14,z,.27,.2,.42,SNOW,10);
-  mesh.taper(x,1.52,z,.2,.0,.06,SNOW,10);
-  const turn = n*1.3;
-  const fx = Math.sin(turn), fz = Math.cos(turn);
-  mesh.taper(x,1.6,z,.23,.21,.05,0x2a2f3a,8);
-  mesh.taper(x,1.64,z,.17,.16,.25,0x2a2f3a,8);
-  mesh.box(x+fx*.23,1.33,z+fz*.23,.05,.05,.05,0x1c2430);
-  mesh.box(x+fx*.27,1.29,z+fz*.27,.07,.07,.24,0xf08a3a,turn);
-  mesh.box(x,.98,z,.66,.1,.66,ornament[n%4]);
-  mesh.box(x+fx*.22,.98,z+fz*.22,.12,.38,.1,ornament[n%4],turn);
-  for (const s of [-1,1]) mesh.line([x+Math.cos(turn)*s*.3,1.02,z-Math.sin(turn)*s*.3],[x+Math.cos(turn)*s*.75,1.38,z-Math.sin(turn)*s*.75],.025,0x5a3e2c);
+  const turn = n*1.3, fx = Math.sin(turn), fz = Math.cos(turn), sx = Math.cos(turn), sz = -Math.sin(turn);
+  const F = (r, y, side = 0) => [x+fx*r+sx*side, y, z+fz*r+sz*side];
+  // Three rolled snowballs, slightly squashed by their own weight.
+  mesh.ball(x,.4,z,.44,SNOW,12,8,.92);
+  mesh.ball(x,1.0,z,.33,SNOW,12,8,.95);
+  mesh.ball(x,1.47,z,.25,SNOW,12,8);
+  for (const side of [-1,1]) mesh.ball(...F(.215,1.54,side*.085),.03,COAL,6,4);
+  mesh.tube([F(.23,1.47),F(.36,1.455),F(.47,1.44)],t => .048*(1-t)+.006,0xf08a3a,6);
+  for (let k = 0; k < 5; k++) { const side = (k-2)*.055; mesh.ball(...F(.228-Math.abs(side)*.3,1.39+side*side*4,side),.021,COAL,5,3); }
+  for (const [y,r] of [[1.13,.31],[.99,.335],[.85,.3]]) mesh.ball(...F(r,y),.032,COAL,6,4);
+  // Knitted scarf with a hanging tail, stick arms with twigs, a top hat with a red band.
+  const scarf = ornament[n%4];
+  mesh.tube(circle([x,1.25,z],.25,[1,0,0],[0,0,1],14),.06,scarf,6,true);
+  mesh.box(...F(.16,.92,.15),.12,.34,.05,scarf,turn);
+  mesh.box(...F(.168,.92,.15),.125,.04,.055,0xf4f1ea,turn);
+  for (const side of [-1,1]) {
+    const from = F(0,1.12,side*.3), to = F(.08,1.45,side*.78), mid = F(.04,1.3,side*.58);
+    mesh.paint(BARK,() => {
+      mesh.tube([from,mid,to],t => .03*(1-t)+.012,0x5a3e2c,5);
+      mesh.tube([mid,F(.12,1.46,side*.6)],.01,0x5a3e2c,4);
+      mesh.tube([to,F(.1,1.52,side*.86)],.009,0x5a3e2c,4);
+    });
+  }
+  mesh.taper(x,1.66,z,.25,.24,.035,0x23262f,12);
+  mesh.taper(x,1.69,z,.16,.15,.19,0x23262f,12);
+  mesh.taper(x,1.71,z,.165,.16,.05,0xc8323f,12);
+  mesh.ball(...F(.12,1.75,.1),.03,0xf2c14e,5,3);
 }
 
 function tree(mesh) {
@@ -203,6 +429,13 @@ function stall(mesh, b, n) {
     mesh.box(x+offset,.9,z-d/2,w*0.12,0.9,0.07,0xc48359);
   }
   mesh.box(x,0.84,z+d/2,w + 0.09,0.14,0.23,0x93766b);
+  // Goods on the counter: mugs of mulled wine, gingerbread, jars of honey.
+  for (let k = 0; k < Math.floor(w/.55); k++) {
+    const gx = x-w/2+.35+k*.55, gz = z+d/2+.02, kind = (k+n)%3;
+    if (kind === 0) { mesh.taper(gx,.98,gz,.07,.075,.12,0xf4ead2,8); mesh.taper(gx,1.09,gz,.06,.06,.01,0x7a1e2c,8); }
+    if (kind === 1) mesh.box(gx,.98,gz,.2,.04,.13,0xb5733f,.3);
+    if (kind === 2) { mesh.with(GLOSS,() => mesh.taper(gx,.98,gz,.06,.06,.13,0xe0a23a,8)); mesh.taper(gx,1.11,gz,.065,.065,.03,0xc8323f,8); }
+  }
   mesh.lamps.push([x,1.7,z+d/2+1.3,1,.62,.34,6.5]);
   const top = h + 0.3;
   for (let i = 0; i < 10; i++) {
@@ -433,42 +666,86 @@ function rinkBoard(mesh, b) {
 }
 
 function sculpture(mesh, b, n) {
+  const big = Math.max(b.w,b.d) > 3;
   mesh.with(GLOSS,() => {
-    mesh.box(b.x,0,b.z,b.w,b.h*.55,b.d,0x9fd5ea);
-    mesh.box(b.x,b.h*.55,b.z,b.w*.72,b.h*.45,b.d*.72,0xbfe6f4,n*.4);
-    mesh.taper(b.x,b.h,b.z,Math.min(b.w,b.d)*.26,0,.5,0xd9f4ff,6);
+    mesh.box(b.x,0,b.z,b.w,b.h*.5,b.d,0x9fd5ea);
+    mesh.box(b.x,b.h*.5,b.z,b.w*.72,b.h*.3,b.d*.72,0xbfe6f4,n*.4);
+    // Battlements and corner towers make it read as an ice castle up close.
+    const cs = Math.cos(n*.4), sn = Math.sin(n*.4);
+    for (const [dx,dz] of [[-1,-1],[1,-1],[1,1],[-1,1]]) {
+      const ox = dx*b.w*.36, oz = dz*b.d*.36, tx = b.x+ox*cs-oz*sn, tz = b.z+ox*sn+oz*cs;
+      mesh.taper(tx,b.h*.5,tz,Math.min(b.w,b.d)*.14,Math.min(b.w,b.d)*.11,b.h*.36,0xd2eef9,6);
+      mesh.taper(tx,b.h*.86,tz,Math.min(b.w,b.d)*.15,0,b.h*.14,0xe4f7ff,6);
+    }
+    const teeth = big ? 6 : 3;
+    for (let k = 0; k < teeth; k++) {
+      const t = (k+.5)/teeth-.5;
+      mesh.box(b.x+t*b.w*.6,b.h*.5,b.z+b.d*.5-.08,b.w*.06,.18,.14,0xc9ecf8);
+      mesh.box(b.x+t*b.w*.6,b.h*.5,b.z-b.d*.5+.08,b.w*.06,.18,.14,0xc9ecf8);
+    }
+    mesh.taper(b.x,b.h*.8,b.z,Math.min(b.w,b.d)*.2,0,b.h*.2+.3,0xd9f4ff,6);
   });
   mesh.lamps.push([b.x,b.h*.6,b.z,.35,.75,1,4.2]);
   mesh.bulbs.push([b.x,b.h*.6,b.z,0x7fd8ff,1.2]);
 }
 
 function pine(mesh, b) {
-  mesh.paint(BARK,() => mesh.box(b.x,0,b.z,.35,.9,.35,0x5b3f30));
-  for (let j=0;j<4;j++) {
-    mesh.taper(b.x,.6+j*.78,b.z,1.4-j*.28,0,1.5-j*.18,[0x23604c,0x2a6d55,0x317a5e][j%3],7);
-    mesh.taper(b.x,1.15+j*.78,b.z,(1.4-j*.28)*.55,0,.9-j*.1,SNOW,7);
+  mesh.paint(BARK,() => mesh.taper(b.x,0,b.z,.22,.14,1.0,0x5b3f30,7));
+  mesh.paint(NEEDLES,() => {
+    for (let j = 0; j < 6; j++) {
+      const r = 1.42-j*.22, y = .55+j*.56;
+      // Each tier is a drooping skirt turned a little against the one below.
+      mesh.taper(b.x,y,b.z,r,r*.18,.92-j*.06,[0x23604c,0x2a6d55,0x317a5e][j%3],9,j*.37);
+      mesh.taper(b.x,y-.1,b.z,r*1.02,r,.12,[0x1d5242,0x245e4a][j%2],9,j*.37+.2);
+    }
+    mesh.taper(b.x,3.6,b.z,.22,0,.42,0x317a5e,7);
+  });
+  for (let j = 0; j < 6; j++) mesh.taper(b.x,.95+j*.56,b.z,(1.42-j*.22)*.6,0,.5-j*.04,SNOW,9,j*.37);
+  // Cones tucked under the branches.
+  for (let k = 0; k < 7; k++) {
+    const a = k*2.3, y = .7+k*.42, r = (1.42-(y-.55)/.56*.22)*.85;
+    mesh.ball(b.x+Math.cos(a)*r,y,b.z+Math.sin(a)*r,.07,0x7a4a2a,6,4,1.4);
   }
 }
 
 function bench(mesh, b) {
-  const along = b.w > b.d;
-  const len = along ? b.w : b.d;
-  for (const s of [-1,1]) {
-    const lx = along ? b.x+s*len*.38 : b.x, lz = along ? b.z : b.z+s*len*.38;
-    mesh.box(lx,0,lz,along?.1:b.w*.8,b.h-.08,along?b.d*.8:.1,0x2c3540);
+  const along = b.w > b.d, len = along ? b.w : b.d, deep = along ? b.d : b.w;
+  const P = (a, y, c) => along ? [b.x+a,y,b.z+c] : [b.x+c,y,b.z+a];
+  const iron = 0x2c3540, seatY = b.h-.1;
+  // Cast-iron side frames with a curled armrest.
+  for (const s2 of [-1,1]) {
+    const a = s2*len*.4;
+    mesh.tube([P(a,0,-deep*.38),P(a,seatY,-deep*.3),P(a,seatY+.45,-deep*.42)],.03,iron,5);
+    mesh.tube([P(a,0,deep*.36),P(a,seatY,deep*.3)],.03,iron,5);
+    mesh.tube([P(a,seatY+.2,deep*.34),P(a,seatY+.24,-deep*.1),P(a,seatY+.22,-deep*.32)],.025,iron,5);
+    mesh.ball(...P(a,seatY+.2,deep*.36),.045,iron,6,4);
   }
-  mesh.box(b.x,b.h-.1,b.z,b.w,.1,b.d,0x8a5a3c);
-  mesh.box(b.x,b.h,b.z,b.w*.9,.05,b.d*.7,SNOW);
+  mesh.paint(PLANK,() => {
+    for (let k = 0; k < 3; k++) { const c = P(0,seatY,(k-1)*deep*.28); mesh.box(c[0],c[1],c[2],along ? len : deep*.24,.06,along ? deep*.24 : len,k%2 ? 0x8a5a3c : 0x9b6643); }
+    for (let k = 0; k < 2; k++) { const c = P(0,seatY+.2+k*.16,-deep*.36-k*.03); mesh.box(c[0],c[1],c[2],along ? len : .05,.1,along ? .05 : len,0x8a5a3c); }
+  });
+  mesh.box(b.x,b.h-.04,b.z,along ? len*.85 : deep*.6,.05,along ? deep*.6 : len*.85,SNOW);
 }
 
 function lampPost(mesh, x, z) {
-  mesh.box(x,0,z,.19,4.9,.19,0x2d4758);
-  mesh.with(GLOW,() => mesh.box(x,4.57,z,.48,.47,.48,0xffcf8f));
-  mesh.taper(x,5.04,z,.40,.16,.23,0x667d8e,4);
-  mesh.taper(x,5.25,z,.2,.0,.08,SNOW,4);
-  mesh.paint(STONE,() => mesh.box(x,0,z,.66,.38,.66,0x7a8f9a));
+  mesh.paint(STONE,() => {
+    mesh.box(x,0,z,.66,.24,.66,0x7a8f9a);
+    mesh.box(x,.24,z,.5,.16,.5,0x8a9eaa);
+  });
+  const metal = 0x2d4758;
+  mesh.taper(x,.4,z,.16,.1,.5,metal,8);
+  mesh.taper(x,.9,z,.1,.085,3.3,metal,8);
+  for (const y of [.9,2.2,3.6]) mesh.taper(x,y,z,.13,.13,.07,0x3c5a6e,8);
+  mesh.taper(x,4.2,z,.09,.18,.26,metal,8);
+  // Lantern head: four glowing panes in a frame, a crown and a finial.
+  mesh.with(GLOW,() => mesh.box(x,4.46,z,.42,.48,.42,0xffcf8f));
+  for (const [dx,dz] of [[-1,-1],[1,-1],[1,1],[-1,1]]) mesh.box(x+dx*.22,4.44,z+dz*.22,.05,.54,.05,metal);
+  mesh.box(x,4.42,z,.5,.05,.5,metal);
+  mesh.taper(x,4.96,z,.36,.14,.24,0x667d8e,4);
+  mesh.ball(x,5.26,z,.06,0xf2c14e,6,4);
+  mesh.taper(x,5.18,z,.18,.0,.06,SNOW,4);
   mesh.lamps.push([x,4.4,z,1,.74,.45,10.5]);
-  mesh.bulbs.push([x,4.8,z,0xffc27a,1.6]);
+  mesh.bulbs.push([x,4.7,z,0xffc27a,1.6]);
 }
 
 function building(mesh, x, z, w, d, h, rnd) {
@@ -547,11 +824,21 @@ function solidPiece(mesh, b, i, id, rnd, map) {
     }
   });
   if (b.kind==='speaker') {
+    // Stage speaker on a tripod: cabinet with two woofers, a horn tweeter and a status light.
+    for (const [dx,dz] of [[-.38,-.3],[.38,-.3],[0,.4]]) mesh.line([b.x,1.35,b.z],[b.x+dx,0,b.z+dz],.03,0x23262f);
+    mesh.taper(b.x,.9,b.z,.05,.05,.46,0x23262f,6);
     mesh.box(b.x,1.35,b.z,b.w,b.h-1.35,b.d,0x342c3d);
-    for (const y of [1.61,2.28]) {
-      mesh.box(b.x,y,b.z+.51,.70,.56,.03,0x131b2b);
-      mesh.box(b.x,y+.14,b.z+.54,.34,.28,.02,0xcd996c);
+    mesh.box(b.x,1.35,b.z,b.w+.03,.05,b.d+.03,0x22202a);
+    mesh.box(b.x,b.h-.05,b.z,b.w+.03,.05,b.d+.03,0x22202a);
+    const front = b.z+b.d/2+.02;
+    for (const y of [1.78,2.42]) {
+      mesh.tube(circle([b.x,y,front],.3,[1,0,0],[0,1,0],18),.035,0x1b1f27,5,true);
+      mesh.tube(circle([b.x,y,front+.01],.2,[1,0,0],[0,1,0],14),.02,0x2b313b,4,true);
+      mesh.ball(b.x,y,front-.02,.09,0x3a414c,8,5,.6);
     }
+    mesh.box(b.x,2.86,front,.42,.16,.04,0x1b1f27);
+    mesh.box(b.x,2.9,front+.02,.28,.08,.02,0xcd996c);
+    mesh.with(GLOW,() => mesh.box(b.x+.36,1.42,front,.06,.03,.02,0x6bffb0));
   }
   if (b.kind === 'tree') mesh.paint(NEEDLES,() => tree(mesh));
   if (b.kind === 'stall') mesh.paint(PLANK,() => stall(mesh,b,i));
@@ -569,6 +856,17 @@ function solidPiece(mesh, b, i, id, rnd, map) {
     lights(mesh,b.x-b.w/2,b.z+b.d/2+.05,b.x+b.w/2,b.z+b.d/2+.05,b.h-.4,Math.round(b.w*1.6),.25);
     lights(mesh,b.x-b.w/2,b.z-b.d/2-.05,b.x+b.w/2,b.z-b.d/2-.05,b.h-.4,Math.round(b.w*1.6),.25);
   }
+  if (b.hang) mesh.line([b.x,b.h,b.z],[b.x,b.hang,b.z],.008,0x445362); // string up to its wire
+  if (b.kind === 'wreath') wreath(mesh,b,i);
+  if (b.kind === 'stocking') stocking(mesh,b,i);
+  if (b.kind === 'star') star(mesh,b,i);
+  if (b.kind === 'candy') candy(mesh,b,i);
+  if (b.kind === 'bauble') bauble(mesh,b,i);
+  if (b.kind === 'bell') bell(mesh,b,i);
+  if (b.kind === 'sled') sled(mesh,b,i);
+  if (b.kind === 'mailbox') mailbox(mesh,b,i);
+  if (b.kind === 'barrel') barrel(mesh,b,i);
+  if (b.kind === 'lantern') lantern(mesh,b,i);
   if (b.kind === 'gifts') mesh.paint(PAPER,() => {
     const { x, z, w, d, h } = b;
     gift(mesh,x,0,z,w,h*.58,d,i%2?0x358682:0xa84959,i%2?0xffc97e:0xf0a692);
@@ -652,6 +950,7 @@ function mapMesh(id) {
       for(let i=0;i<7;i++) mesh.tri([x+i*.7,4.4,z],[x+i*.7+.48,4.4,z],[x+i*.7+.24,4.06,z],ornament[i%ornament.length]);
     }
   }
+  for (const [x1,z1,x2,z2,y,sag] of map.decorWires || []) lights(mesh,x1,z1,x2,z2,y,Math.max(4,Math.round(Math.hypot(x2-x1,z2-z1)*1.1)),sag);
   for (const [x1,z1,x2,z2,y,sag,count] of map.garlands || GARLANDS) {
     lights(mesh,x1,z1,x2,z2,y,count || Math.round(Math.hypot(x2-x1,z2-z1)*1.2),sag);
   }
@@ -686,12 +985,24 @@ function propPiece(mapId, index) {
   const map = MAPS[mapId], b = map.solids[index];
   builtMap(mapId);
   const mesh = new Mesh();
-  solidPiece(mesh,{ ...b, x:0, z:0 },index,mapId,rng(index+1),map);
+  // Built at the origin standing on the ground; hanging decor loses its wire and its height above ground.
+  solidPiece(mesh,{ ...b, x:0, z:0, base:0, h:b.h-(b.base || 0), hang:0 },index,mapId,rng(index+1),map);
   mesh.vertices.push(...(solidDrifts.get(key) || []));
-  const piece = { vertices:new Float32Array(mesh.vertices), bulbs:mesh.bulbs, lamps:mesh.lamps, w:b.w, d:b.d, h:b.h };
+  const piece = { vertices:new Float32Array(mesh.vertices), bulbs:mesh.bulbs, lamps:mesh.lamps, w:b.w, d:b.d, h:b.h-(b.base || 0) };
   propPieces.set(key,piece);
   return piece;
 }
+
+// Where a disguised player's object goes: rot 1 turns it 90 degrees, rot 2 lays it on its thin side.
+function propMatrix(p, piece) {
+  const rot = p.propRot || 0;
+  if (rot === 1) return [0,0,-1,0, 0,1,0,0, 1,0,0,0, p.x,p.y,p.z,1];
+  if (rot === 2) return piece.d <= piece.w
+    ? [1,0,0,0, 0,0,-1,0, 0,1,0,0, p.x,p.y+piece.d/2,p.z+piece.h/2,1]
+    : [0,1,0,0, -1,0,0,0, 0,0,1,0, p.x+piece.h/2,p.y+piece.w/2,p.z,1];
+  return [1,0,0,0, 0,1,0,0, 0,0,1,0, p.x,p.y,p.z,1];
+}
+const applyMatrix = (m, v) => [m[0]*v[0]+m[4]*v[1]+m[8]*v[2]+m[12],m[1]*v[0]+m[5]*v[1]+m[9]*v[2]+m[13],m[2]*v[0]+m[6]*v[1]+m[10]*v[2]+m[14]];
 
 // Map geometry is built once per page and shared by every renderer.
 const builtMaps = new Map();
@@ -1808,7 +2119,7 @@ export class Renderer {
       }
     }
     dynamic.forEach(l => { l.priority = 0; });
-    const propLamps = profile ? [] : players.filter(p => p.hp > 0 && p.prop >= 0).flatMap(p => propPiece(mapId,p.prop).lamps.map(l => [p.x+l[0],p.y+l[1],p.z+l[2],...l.slice(3)]));
+    const propLamps = profile ? [] : players.filter(p => p.hp > 0 && p.prop >= 0).flatMap(p => { const piece = propPiece(mapId,p.prop), m = propMatrix(p,piece); return piece.lamps.map(l => [...applyMatrix(m,l),...l.slice(3)]); });
     const stat = profile ? [[1.6,2.6,2.6,1,.82,.6,7],[-2.2,1.6,-1,.45,.6,1,6]] : [...propLamps,...data.lamps];
     stat.forEach(l => { l.priority = 1; });
     this.uploadLights([...dynamic.slice(0,4),...stat],camera);
@@ -1922,8 +2233,9 @@ export class Renderer {
       if (p.hp <= 0) continue;
       if (p.prop >= 0) {
         const piece = propPiece(mapId,p.prop);
-        shadow.blot(p.x,p.y+.066,p.z,piece.w+.9,piece.d+.9,[.5,0,0]);
-        for (const [bx,by,bz,color,size] of piece.bulbs) glow.sprite([p.x+bx,p.y+by,p.z+bz],size*1.25,tint(color,size > 1 ? .34 : .5),right,up);
+        const m = propMatrix(p,piece);
+        if (!p.hover) shadow.blot(p.x,p.y+.066,p.z,(p.propRot === 1 ? piece.d : piece.w)+.9,(p.propRot === 1 ? piece.w : piece.d)+.9,[.5,0,0]);
+        for (const [bx,by,bz,color,size] of piece.bulbs) glow.sprite(applyMatrix(m,[bx,by,bz]),size*1.25,tint(color,size > 1 ? .34 : .5),right,up);
         continue;
       }
       if (HEROES[p.hero]?.model) this.loadModel(p.hero);
@@ -2030,7 +2342,7 @@ export class Renderer {
       if (p.hp <= 0 || !(p.prop >= 0)) continue;
       const key = mapId+':'+p.prop;
       if (!this.propBuffers.has(key)) this.propBuffers.set(key,this.buffer({ vertices:propPiece(mapId,p.prop).vertices }));
-      gl.uniformMatrix4fv(this.uniform.uModel,false,T(p.x,p.y,p.z));
+      gl.uniformMatrix4fv(this.uniform.uModel,false,propMatrix(p,propPiece(mapId,p.prop)));
       this.draw(this.propBuffers.get(key));
     }
     gl.uniformMatrix4fv(this.uniform.uModel,false,IDENTITY);
@@ -2110,8 +2422,8 @@ export class Renderer {
     const dot = (a,b) => a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
     const zoom = 1/Math.tan(lens/2);
     return players.flatMap(p => {
-      if (p.hp<=0 || p.self || p.prop >= 0) return [];
-      const delta = [p.x-x,p.y+(p.crouch ? 1.75 : 2.31)-y,p.z-z];
+      if (p.hp<=0 || p.self || (p.prop >= 0 && !p.mate)) return [];
+      const delta = [p.x-x,p.y+(p.prop >= 0 ? (p.propTop || 1)+.45 : p.crouch ? 1.75 : 2.31)-y,p.z-z];
       const depth = dot(delta,vectors.forward);
       if (depth<1.6 || depth>13) return [];
       for (let i=1;i<13;i++) {

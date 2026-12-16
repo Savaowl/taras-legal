@@ -315,3 +315,16 @@ input[type=range]{accent-color:var(--sun)}
 .blindfold{background:radial-gradient(circle at 50% 45%,#2a1172,#0a041e 70%)}
 .hide-mode .match-overview{display:none}
 .hide-note{grid-column:1/-1}
+/* Hiders' object list: previous · current · next, on Q and E. */
+.prop-picker{position:absolute;left:50%;bottom:118px;transform:translateX(-50%);z-index:4;display:grid;grid-template-columns:auto minmax(90px,1fr) auto minmax(90px,1fr) auto;grid-template-rows:auto auto;align-items:center;gap:6px 10px;
+  padding:10px 14px;border-radius:var(--r-lg);border:3px solid var(--edge);background:linear-gradient(180deg,rgba(74,42,168,.94),rgba(44,22,140,.94));box-shadow:0 5px 0 var(--edge);pointer-events:none;max-width:min(720px,94vw)}
+.prop-picker[hidden]{display:none}
+.prop-picker span{color:var(--muted);font-weight:800;font-size:.84rem;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.prop-picker strong{padding:6px 14px;border-radius:999px;border:3px solid var(--edge);background:linear-gradient(180deg,#7af2c4,var(--mint));color:var(--edge);font-weight:1000;font-size:1.02rem;text-align:center;white-space:nowrap;box-shadow:0 3px 0 var(--edge)}
+.prop-picker strong.waiting{background:linear-gradient(180deg,var(--sun-hi),var(--sun))}
+.prop-picker small{grid-column:1/-1;text-align:center;color:var(--muted);font-weight:800;font-size:.72rem}
+@media(max-width:640px){.prop-picker{bottom:96px;grid-template-columns:auto 1fr auto}.prop-picker span{display:none}}
+/* The hint sits under the object list, never behind it. */
+.hide-mode .prop-picker{bottom:196px}
+.hide-mode .obj-hint{bottom:150px}
+@media(max-width:640px){.hide-mode .prop-picker{bottom:176px}}
