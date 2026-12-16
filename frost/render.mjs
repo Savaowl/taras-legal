@@ -1176,6 +1176,10 @@ uniform float uAlpha;
 uniform vec4 uLightPos[${LIGHTS}];
 uniform vec3 uLightCol[${LIGHTS}];
 uniform sampler2D uWood;
+uniform sampler2D uBrick;
+uniform sampler2D uPlaster;
+uniform sampler2D uStone;
+uniform sampler2D uCobble;
 uniform vec4 uPath;
 uniform float uScatter;
 
@@ -1202,6 +1206,12 @@ float pathDepth(vec2 p) {
   if (uPath.x > 1.5) d = max(1.6 * k - abs(abs(p.y) - 9.4 * k), 1.4 * k - abs(abs(p.x) - 13.5 * k));
   else if (uPath.x > 0.5) d = max(max(2.4 * k - abs(p.y), 2.4 * k - abs(p.x)), 7.0 * k - length(p));
   return d + (noise2(p * 0.55) - 0.5) * 1.3 + (noise2(p * 2.3) - 0.5) * 0.35;
+}
+// A painted texture (the owner's Flow art) lit like the vertex colour: brightness from it, and with
+// hue > 0 part of its tint too, so differently coloured facades stay different.
+vec3 painted(vec3 texel, vec3 avg, float hue) {
+  float k = dot(vColor, vec3(0.3, 0.59, 0.11)) / dot(avg, vec3(0.3, 0.59, 0.11));
+  return texel * mix(vec3(k), vColor / avg, hue);
 }
 // Brick, planks, plaster, roof shingles and stone, worked out from the world position.
 float surfacePattern(float kind, vec3 P, vec3 N, float depth) {
@@ -1362,29 +1372,26 @@ void main(){
     // Natural wood: the painted plank texture, brightness taken from the vertex colour.
     vec3 A = abs(N);
     vec2 uv = A.y > 0.75 ? vWorld.xz : vec2(A.x > A.z ? vWorld.z : vWorld.x, vWorld.y);
-    vec3 grain = texture2D(uWood, uv / 1.7).rgb;
-    base = grain * (dot(vColor, vec3(0.3, 0.59, 0.11)) / 0.46);
+    base = painted(texture2D(uWood, uv / 1.7).rgb, vec3(0.51, 0.45, 0.39), 0.0);
+  } else if ((kind > 0.5 && kind < 1.5) || (kind > 2.5 && kind < 3.5) || (kind > 4.5 && kind < 5.5)) {
+    // Brick, plaster and stone walls from the painted textures.
+    vec3 A = abs(N);
+    vec2 uv = A.y > 0.75 ? vWorld.xz : vec2(A.x > A.z ? vWorld.z : vWorld.x, vWorld.y);
+    if (kind < 1.5) base = painted(texture2D(uBrick, uv / 1.4).rgb, vec3(0.6, 0.42, 0.36), 0.55);
+    else if (kind < 3.5) base = painted(texture2D(uPlaster, uv / 3.8).rgb, vec3(0.87, 0.79, 0.66), 0.6);
+    else base = painted(texture2D(uStone, uv / 1.8).rgb, vec3(0.46, 0.46, 0.44), 0.15);
   } else if (kind > 12.5 && kind < 13.5 && N.y > 0.9) {
     // Ground: cobbled streets with snow in the joints, soft snow elsewhere, a damp sheen on the stones.
     vec2 p = vWorld.xz;
     float inside = smoothstep(-0.15, 0.35, pathDepth(p));
-    // Rounded cobbles of slightly different sizes in staggered rows, snow or dark grit in the joints.
-    vec2 b = p * vec2(3.1, 3.7);
-    float row = floor(b.y); b.x += mod(row, 2.0) * 0.5;
-    vec2 cell = floor(b);
-    float hc = hash(cell);
-    vec2 f = fract(b) - 0.5 - (vec2(hash(cell + 3.1), hash(cell + 7.7)) - 0.5) * 0.12;
-    vec2 q = max(abs(f) - (vec2(0.4, 0.35) - hc * 0.05 - 0.17), 0.0);
-    float dd = length(q) - 0.17;
-    float stone = 1.0 - smoothstep(-0.035, 0.015, dd);
-    float dome = clamp(-dd / 0.13, 0.0, 1.0);
+    // Cobbles from the painted texture, snowdrifts over them towards the edges of the street.
     float drift = smoothstep(0.66, 0.92, noise2(p * 0.6) * 0.72 + noise2(p * 3.1) * 0.28 + (1.0 - inside) * 0.8);
     vec3 snow = vColor * (0.93 + 0.07 * noise2(p * 0.45) + 0.04 * noise2(p * 2.8));
-    vec3 cobble = mix(vec3(0.5, 0.46, 0.45), vec3(0.42, 0.44, 0.5), hash(cell + 1.7)) * (0.74 + 0.36 * hc) * (0.72 + 0.4 * dome) * (0.88 + 0.24 * noise2(p * 6.0));
-    vec3 joint = mix(vec3(0.24, 0.25, 0.3), snow * 0.86, 0.45 + 0.4 * noise2(p * 0.9));
+    vec3 cobble = texture2D(uCobble, p / 2.4).rgb * 0.92;
+    float stone = 1.0 - smoothstep(0.55, 0.75, dot(cobble, vec3(0.33)));
     float paved = inside * (1.0 - drift);
-    base = mix(snow, mix(joint, cobble, stone), paved);
-    wet = paved * stone * (0.35 + 0.65 * dome);
+    base = mix(snow, cobble, paved);
+    wet = paved * stone * 0.8;
   } else if (kind > 0.5) base *= surfacePattern(kind, vWorld, N, vDepth);
   vec3 ambient = mix(vec3(0.25,0.22,0.38), vec3(0.4,0.44,0.7), N.y*0.5+0.5) * uAmbient;
   float moon = max(dot(N, uMoon), 0.0);
@@ -2020,7 +2027,7 @@ export class Renderer {
     if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     this.locations = ['aPosition','aColor','aUV'].map(n => gl.getAttribLocation(program,n));
-    this.uniform = Object.fromEntries(['uView','uProj','uModel','uMode','uSky','uImage','uEye','uMoon','uTint','uLightCount','uTime','uRim','uAmbient','uAlpha','uWood','uPath','uScatter']
+    this.uniform = Object.fromEntries(['uView','uProj','uModel','uMode','uSky','uImage','uEye','uMoon','uTint','uLightCount','uTime','uRim','uAmbient','uAlpha','uWood','uBrick','uPlaster','uStone','uCobble','uPath','uScatter']
       .map(n => [n,gl.getUniformLocation(program,n)]));
     this.uniform.uLightPos = gl.getUniformLocation(program,'uLightPos[0]') || gl.getUniformLocation(program,'uLightPos');
     this.uniform.uLightCol = gl.getUniformLocation(program,'uLightCol[0]') || gl.getUniformLocation(program,'uLightCol');
@@ -2030,26 +2037,28 @@ export class Renderer {
     gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([255,255,255,255]));
     gl.enable(gl.DEPTH_TEST);
     gl.uniform1i(this.uniform.uImage,0);
-    gl.uniform1i(this.uniform.uWood,1);
-    // Natural wood texture on unit 1 (grey until it loads).
-    this.wood = gl.createTexture();
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D,this.wood);
-    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([130,114,100,255]));
+    // Painted surface textures on units 1..5 (a neutral grey until each one loads).
+    ['uWood','uBrick','uPlaster','uStone','uCobble'].forEach((name,k) => {
+      const unit = k+1, texture = gl.createTexture();
+      gl.uniform1i(this.uniform[name],unit);
+      gl.activeTexture(gl.TEXTURE0+unit);
+      gl.bindTexture(gl.TEXTURE_2D,texture);
+      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([128,118,110,255]));
+      const image = new Image();
+      image.onload = () => {
+        gl.activeTexture(gl.TEXTURE0+unit);
+        gl.bindTexture(gl.TEXTURE_2D,texture);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
+        gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
+        gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
+        gl.activeTexture(gl.TEXTURE0);
+      };
+      image.src = `textures/${name.slice(1).toLowerCase()}.jpg`;
+    });
     gl.activeTexture(gl.TEXTURE0);
-    const woodImage = new Image();
-    woodImage.onload = () => {
-      gl.activeTexture(gl.TEXTURE1);
-      gl.bindTexture(gl.TEXTURE_2D,this.wood);
-      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);
-      gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,woodImage);
-      gl.generateMipmap(gl.TEXTURE_2D);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.REPEAT);
-      gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
-      gl.activeTexture(gl.TEXTURE0);
-    };
-    woodImage.src = 'textures/wood.jpg';
     gl.uniform3fv(this.uniform.uMoon,MOON);
     gl.uniform3fv(this.uniform.uTint,[1,1,1]);
     gl.uniform1f(this.uniform.uAmbient,1);
