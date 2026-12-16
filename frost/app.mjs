@@ -1563,8 +1563,9 @@ function shopKey(event) {
 }
 
 async function sendInput(current) {
-  if (current.sending) return;
-  current.sending = true;
+  // Up to three inputs in flight: a slow round trip no longer delays the next one (the server drops stale ones by seq).
+  if ((current.sending || 0) >= 3) return;
+  current.sending = (current.sending || 0)+1;
   const input = { ...controls(true), seq:++current.seq };
   const sentAt = performance.now();
   try {
@@ -1576,7 +1577,7 @@ async function sendInput(current) {
     if (response.status === 404 && session === current) reconnect(current);
   } catch {
     if (session === current && current.lastFrame + 3 < clock) showPause('Відновлюємо з’єднання…');
-  } finally { current.sending = false; }
+  } finally { current.sending--; }
 }
 
 function receive(state) {
@@ -2323,15 +2324,26 @@ function renderMatch(dt) {
     predicted.slow = you.slow;
     predicted.boost = you.bo;
     move(predicted,input,MAPS[current.map],dt);
-    const lag = Math.min(.12,Math.max(0,clock-current.lastFrame+.04));
-    const target = { ...you };
-    if (predicted.prop !== you.pr) { predicted.prop = you.pr; Object.assign(predicted,{ x:you.x,y:you.y,z:you.z }); }
-    move(target,{ ...input,jump:false },MAPS[current.map],lag);
-    const dist = Math.hypot(predicted.x-target.x,predicted.y-target.y,predicted.z-target.z);
-    if (dist > 1.25) Object.assign(predicted,target);
-    else if (dist > .065) {
-      const f = Math.min(1,dt*(moving ? 5 : 12));
-      for (const axis of ['x','y','z']) predicted[axis] += (target[axis]-predicted[axis])*f;
+    if (predicted.prop !== you.pr) { predicted.prop = you.pr; Object.assign(predicted,{ x:you.x,y:you.y,z:you.z }); current.history = []; }
+    // Reconcile against what we predicted back when the server had our input: the latest snapshot shows the
+    // server about one round trip (plus input and tick batching) behind us. Comparing with that moment of our
+    // own history, not with "now", stops the constant tug backwards that felt like lag.
+    const history = current.history ||= [];
+    history.push({ t:clock, x:predicted.x, y:predicted.y, z:predicted.z });
+    while (history.length > 2 && history[0].t < clock-1.2) history.shift();
+    const behind = Math.min(.5,Math.max(.03,(current.ping || 80)/1000+.045));
+    const at = current.lastFrame-behind;
+    let then = history[0];
+    for (const h of history) { if (h.t > at) break; then = h; }
+    const error = [you.x-then.x,you.y-then.y,you.z-then.z];
+    const dist = Math.hypot(...error);
+    if (dist > 1.6) { Object.assign(predicted,{ x:you.x,y:you.y,z:you.z }); current.history = []; }
+    else if (dist > .04) {
+      const f = Math.min(1,dt*(moving ? 4 : 8));
+      const fix = error.map(e => e*f);
+      predicted.x += fix[0]; predicted.y += fix[1]; predicted.z += fix[2];
+      // The fix is now part of our past too, so the same error is not applied twice.
+      for (const h of history) { h.x += fix[0]; h.y += fix[1]; h.z += fix[2]; }
     }
   }
   const seen = new Set();
