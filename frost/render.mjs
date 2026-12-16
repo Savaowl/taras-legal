@@ -29,6 +29,8 @@ const WINDOW = 12, GROUND = 13, TIMBER = 14;
 // Wrapping paper prints (PAPER above is the striped one), drawn crisp by the shader.
 const PAPER_DOTS = 15, PAPER_FLAKES = 16, PAPER_PLAID = 17, PAPER_STARS = 18;
 const PAPERS = [PAPER, PAPER_DOTS, PAPER_FLAKES, PAPER_PLAID, PAPER_STARS];
+// Fir branch cards: alpha-cut quads showing a painted branch with needles and snow (texture unit 6).
+const BRANCH = 19;
 const MOON = (() => { const v = [-.36,.62,-.7]; const l = Math.hypot(...v); return v.map(c => c/l); })();
 
 function rng(seed) {
@@ -56,7 +58,7 @@ class Mesh {
     // Patterned faces carry their axis (1 x, 2 z, 3 y; times 8 in u) so the shader never guesses it per pixel,
     // which flickered on thin faces seen edge-on.
     let f = this.flag;
-    if (m) {
+    if (m && this.surface !== BRANCH) {
       const n = cross3([b[0]-a[0],b[1]-a[1],b[2]-a[2]],[c[0]-a[0],c[1]-a[1],c[2]-a[2]]), ax = Math.abs(n[0]), ay = Math.abs(n[1]), az = Math.abs(n[2]);
       f += (ay > .75*Math.hypot(ax,ay,az) ? 3 : ax > az ? 1 : 2)*8;
     }
@@ -242,7 +244,7 @@ function bow(mesh, x, y, z, size, color, turn = 0) {
   });
 }
 
-function gift(mesh, x, y, z, w, h, d, color, ribbon, round = false) {
+function gift(mesh, x, y, z, w, h, d, color, ribbon, round = false, topped = false) {
   const print = PAPERS[Math.abs(Math.round(x*7.3+z*13.1+h*31+w*5))%PAPERS.length];
   const lid = Math.min(.14,h*.26);
   mesh.paint(print,() => {
@@ -269,7 +271,7 @@ function gift(mesh, x, y, z, w, h, d, color, ribbon, round = false) {
     }
   });
   const size = Math.min(w,d)*.36+.06;
-  bow(mesh,x,y+h+.012,z,size,ribbon,(x*3+z*5)%1);
+  if (!topped) bow(mesh,x,y+h+.012,z,size,ribbon,(x*3+z*5)%1);
   // Name tag on a string, and a little snow on the lid.
   mesh.box(x+w*.3,y+h*.55,z+d/2+.045,.17,.11,.012,0xf4ead2,.2);
   mesh.line([x+w*.22,y+h,z+d/2+.04],[x+w*.3,y+h*.66,z+d/2+.05],.006,0xc8b48a);
@@ -455,37 +457,60 @@ function lantern(mesh, b, i) {
 function snowman(mesh, { x, z }, n) {
   const turn = n*1.3, fx = Math.sin(turn), fz = Math.cos(turn), sx = Math.cos(turn), sz = -Math.sin(turn);
   const F = (r, y, side = 0) => [x+fx*r+sx*side, y, z+fz*r+sz*side];
-  // Three rolled snowballs, slightly squashed by their own weight.
-  mesh.ball(x,.4,z,.44,SNOW,12,8,.92);
-  mesh.ball(x,1.0,z,.33,SNOW,12,8,.95);
-  mesh.ball(x,1.47,z,.25,SNOW,12,8);
-  for (const side of [-1,1]) mesh.ball(...F(.215,1.54,side*.085),.03,COAL,6,4);
-  mesh.tube([F(.23,1.47),F(.36,1.455),F(.47,1.44)],t => .048*(1-t)+.006,0xf08a3a,6);
-  for (let k = 0; k < 5; k++) { const side = (k-2)*.055; mesh.ball(...F(.228-Math.abs(side)*.3,1.39+side*side*4,side),.021,COAL,5,3); }
-  for (const [y,r] of [[1.13,.31],[.99,.335],[.85,.3]]) mesh.ball(...F(r,y),.032,COAL,6,4);
-  // Knitted scarf with a hanging tail, stick arms with twigs, a top hat with a red band.
-  const scarf = ornament[n%4];
-  mesh.tube(circle([x,1.25,z],.25,[1,0,0],[0,0,1],14),.06,scarf,6,true);
-  mesh.box(...F(.16,.92,.15),.12,.34,.05,scarf,turn);
-  mesh.box(...F(.168,.92,.15),.125,.04,.055,0xf4f1ea,turn);
+  const white = 0xf6f9fc;
+  // A soft drift it stands in, then three smooth snowballs, slightly squashed by their own weight.
+  mesh.ball(x,.02,z,.62,white,16,6,.18);
+  mesh.ball(x,.4,z,.44,white,20,14,.92);
+  mesh.ball(x,1.0,z,.33,white,18,12,.95);
+  mesh.ball(x,1.47,z,.25,white,16,12);
+  // Coal eyes with a glint, a carved carrot nose and a coal smile.
   for (const side of [-1,1]) {
-    const from = F(0,1.12,side*.3), to = F(.08,1.45,side*.78), mid = F(.04,1.3,side*.58);
+    mesh.ball(...F(.21,1.55,side*.085),.032,COAL,8,6);
+    mesh.with(GLOW,() => mesh.ball(...F(.24,1.565,side*.085-.008),.007,0xffffff,4,3));
+  }
+  mesh.tube([F(.225,1.47),F(.33,1.462),F(.43,1.452),F(.52,1.445)],t => .05*(1-t)+.004,t => t%.34 < .17 ? 0xf08a3a : 0xe07a2c,8);
+  for (let k = 0; k < 7; k++) { const side = (k-3)*.045; mesh.ball(...F(.235-Math.abs(side)*.35,1.39+side*side*5,side),.02,COAL,6,4); }
+  for (const [y,r] of [[1.13,.31],[.99,.335],[.85,.3]]) mesh.ball(...F(r,y),.034,COAL,7,5);
+  // Knitted striped scarf with two hanging ends and a fringe.
+  const scarf = [RED,0x2f7a52,0x3f63b0,0xd9a640][n%4], stripe = 0xf4f1ea;
+  mesh.paint(0,() => {
+    mesh.tube(circle([x,1.25,z],.255,[1,0,0],[0,0,1],20),.065,t => Math.floor(t*20)%4 === 0 ? stripe : scarf,8,true);
+    const knot = F(.2,1.24,.13);
+    mesh.ball(...knot,.075,scarf,8,6);
+    for (const [dx,len] of [[.02,.42],[.14,.34]]) {
+      const top = F(.22,1.2,.13+dx), bottom = F(.3+dx*.4,1.2-len,.12+dx*1.6);
+      const pts = [top,F(.27,1.2-len*.5,.13+dx*1.2),bottom];
+      for (let k = 0; k < 2; k++) ribbonStrip(mesh,[pts[k],pts[k+1]],[sx,0,sz],.12,k ? stripe : scarf);
+      for (let f = -2; f <= 2; f++) mesh.line([bottom[0]+sx*f*.024,bottom[1],bottom[2]+sz*f*.024],[bottom[0]+sx*f*.024,bottom[1]-.06,bottom[2]+sz*f*.024],.008,scarf);
+    }
+  });
+  // Stick arms with twigs and knitted mittens.
+  for (const side of [-1,1]) {
+    const from = F(0,1.12,side*.3), mid = F(.06,1.3,side*.58), to = F(.1,1.45,side*.8);
     mesh.paint(BARK,() => {
-      mesh.tube([from,mid,to],t => .03*(1-t)+.012,0x5a3e2c,5);
-      mesh.tube([mid,F(.12,1.46,side*.6)],.01,0x5a3e2c,4);
-      mesh.tube([to,F(.1,1.52,side*.86)],.009,0x5a3e2c,4);
+      mesh.tube([from,mid,to],t => .032*(1-t)+.012,0x5a3e2c,6);
+      mesh.tube([mid,F(.13,1.46,side*.6)],.011,0x5a3e2c,4);
+      mesh.tube([F(.08,1.38,side*.69),F(.16,1.4,side*.74)],.009,0x5a3e2c,4);
+    });
+    mesh.paint(0,() => {
+      mesh.ball(...F(.11,1.48,side*.83),.065,scarf,8,6,1.1);
+      mesh.ball(...F(.15,1.5,side*.79),.03,scarf,6,4);
+      mesh.taper(...F(.1,1.4,side*.81),.05,.055,.05,stripe,8);
     });
   }
-  mesh.taper(x,1.66,z,.25,.24,.035,0x23262f,12);
-  mesh.taper(x,1.69,z,.16,.15,.19,0x23262f,12);
-  mesh.taper(x,1.71,z,.165,.16,.05,0xc8323f,12);
-  mesh.ball(...F(.12,1.75,.1),.03,0xf2c14e,5,3);
+  // Top hat with a red band and a holly sprig, a little snow on the brim.
+  mesh.taper(x,1.66,z,.26,.25,.035,0x23262f,18);
+  mesh.taper(x,1.69,z,.165,.155,.21,0x23262f,18);
+  mesh.taper(x,1.9,z,.157,0,.002,0x2c3038,18);
+  mesh.taper(x,1.71,z,.17,.165,.055,0xc8323f,18);
+  for (const s2 of [-1,1]) mesh.box(...F(.15,1.74,.05+s2*.04),.08,.012,.04,PINE2,turn+s2*.7);
+  for (const k of [0,1,2]) mesh.ball(...F(.165,1.755,.05+(k-1)*.025),.018,RED,5,3);
+  mesh.taper(...F(-.1,1.69,-.12),.06,.0,.025,0xf4f8fb,8);
 }
 
-// One drooping pine bough seen from above: a ridged, jagged leaf of needles with snow on its back.
 // A soft lump of snow: a flattened dome with gentle, bright shading (plain balls read as grey pebbles).
 function snowClump(mesh, x, y, z, r) {
-  const seg = 8, rings = 3, top = [x,y+r*.42,z];
+  const seg = 8, top = [x,y+r*.42,z];
   const ring = (k, rr, h) => Array.from({ length:seg },(_,i) => { const a = i*TAU/seg+k*.3; return [x+Math.cos(a)*rr,y+h,z+Math.sin(a)*rr]; });
   const r0 = ring(0,r,-r*.05), r1 = ring(1,r*.82,r*.24), r2 = ring(2,r*.45,r*.38);
   for (let i = 0; i < seg; i++) {
@@ -496,48 +521,80 @@ function snowClump(mesh, x, y, z, r) {
   }
 }
 
-function bough(mesh, x, y, z, a, len, droop, width, color, snow, tips) {
-  const dx = Math.cos(a), dz = Math.sin(a), sx = -dz, sz = dx;
-  const P = (along, across, dy) => [x+dx*along+sx*across, y+dy, z+dz*along+sz*across];
-  // Height of the bough's back along its length: rises a little, then droops to the tip.
-  const lift = t => -droop*t*t+width*.28*Math.sin(t*Math.PI)+.04;
-  const ridge = t => P(len*t,0,lift(t)+width*.18);
-  // Tufted, zigzag edges like clumps of needles.
-  const edge = side => [0,.16,.3,.44,.58,.7,.82,.92].map((t,k) => P(len*t,side*width*(k%2 ? .72 : 1)*Math.sin(Math.min(1,t*1.9+.1)*Math.PI*.5)*(1-t*.55),lift(t)-.07-width*.1*(k%2)));
-  const left = edge(-1), right = edge(1), tip = P(len,0,lift(1)-.03);
-  left.push(tip); right.push(tip);
-  for (let k = 0; k < left.length-1; k++) {
-    const t = (k+.5)/(left.length-1), r = ridge(Math.min(.96,t));
-    shadedTri(mesh,left[k],left[k+1],r,color,k%2 ? .94 : 1.04);
-    shadedTri(mesh,right[k],right[k+1],r,color,k%2 ? 1.02 : .92);
-    // Underside, darker, gives the bough some thickness.
-    mesh.tri(left[k],left[k+1],P(len*t,0,lift(t)-width*.3),tint(color,.58));
-    mesh.tri(right[k],right[k+1],P(len*t,0,lift(t)-width*.3),tint(color,.55));
-  }
-  // Clumps of snow resting along the back of the bough.
-  if (snow) for (const t of len > 1.1 ? [.32,.55,.76] : [.4,.66]) {
-    const [cx,cy,cz] = ridge(t), r = width*(.5-t*.18);
-    snowClump(mesh,cx,cy+r*.05,cz,r);
-  }
-  tips?.push(P(len*.9,0,lift(.9)-.05));
-}
-
-// Fir made of tiers of drooping boughs around a dark core, like the town tree in the reference art.
-function fir(mesh, x, z, height, radius, tiers, rnd, tips) {
-  const greens = [0x24684c,0x2b7656,0x338560,0x286f50];
-  mesh.paint(0,() => {
-    mesh.taper(x,height*.08,z,radius*.5,.04,height*.88,0x1c4f3b,10);
-    for (let j = 0; j < tiers; j++) {
-      const f = j/tiers, y = height*(.12+f*.8), r = radius*(1-f*.9)+.12, count = Math.max(6,Math.round(6+r*5.5));
-      for (let k = 0; k < count; k++) {
-        const a = k/count*TAU+j*.61+(rnd()-.5)*.25, len = r*(.82+rnd()*.3);
-        bough(mesh,x+Math.cos(a)*.05,y,z+Math.sin(a)*.05,a,len,.35+len*.3,.2+len*.12,greens[(j+k)%greens.length],rnd() < .75,tips);
+// Paints the fir branch used on every tree: a twig along x, needles fanning forward on both sides, darker
+// underneath, and snow resting on the upper side (texture top). Drawn on a canvas once per page.
+function paintBranch() {
+  const W = 256, H = 128, c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d'), rnd = rng(77);
+  g.lineCap = 'round';
+  const greens = ['#123f2c','#17503a','#1d6045','#256f50','#2f8060','#3a9068'];
+  const needles = (x0, y0, ang, len, tone, count, spread, width) => {
+    for (let i = 0; i < count; i++) {
+      const t = i/count, x = x0+Math.cos(ang)*len*t, y = y0+Math.sin(ang)*len*t, reach = (1-t*.7)*spread;
+      for (const side of [-1,1]) {
+        const a = ang+side*(.9+rnd()*.35), l = reach*(.75+rnd()*.4);
+        g.strokeStyle = greens[Math.min(greens.length-1,Math.max(0,tone+Math.floor(rnd()*2)-(side > 0 ? 0 : 1)))];
+        g.lineWidth = width*(.8+rnd()*.5);
+        g.beginPath(); g.moveTo(x,y); g.lineTo(x+Math.cos(a)*l+Math.cos(ang)*l*.45,y+Math.sin(a)*l+Math.sin(ang)*l*.45); g.stroke();
       }
     }
-    // Top shoot.
-    for (let k = 0; k < 5; k++) bough(mesh,x,height*.96,z,k*TAU/5,radius*.16+.12,.2,.1+radius*.03,greens[k%2],k%2 === 0);
-    mesh.taper(x,height*.94,z,.06,0,height*.08,greens[2],5);
+  };
+  // Main twig with side shoots, painted back to front: dark long needles first, bright short ones on top.
+  const shoots = [[34,-.75],[64,.7],[92,-.62],[124,.6],[152,-.55],[182,.5],[208,-.45]];
+  for (const pass of [0,1,2]) {
+    const tone = pass*2, spread = [40,32,22][pass], width = [3.2,2.6,2][pass];
+    needles(6,H/2,0,244,tone,90,spread,width);
+    for (const [x,a] of shoots) needles(x,H/2,a*.9,(250-x)*.34,tone,22,spread*.62,width*.9);
+  }
+  g.strokeStyle = '#3e2a1e'; g.lineWidth = 2.2;
+  g.beginPath(); g.moveTo(4,H/2); g.lineTo(248,H/2); g.stroke();
+  // Snow lying along the upper side of the twig: one wavy, broken ridge that thins towards the tip.
+  const ridge = [];
+  for (let x = 14; x < 232; x += 3) ridge.push([x,H/2-9-Math.sin(x*.09)*3-rnd()*2.5,Math.max(2.2,7.5-x/40)]);
+  const gaps = ridge.map((_,k) => Math.sin(k*.37)+Math.sin(k*.11+2) < -.9);
+  for (const [colour,dy,grow] of [['rgba(140,170,200,.85)',2.2,1],['#eef5fb',0,1],['#ffffff',-1.3,.55]]) {
+    g.fillStyle = colour;
+    ridge.forEach(([x,y,r],k) => { if (gaps[k]) return; g.beginPath(); g.ellipse(x,y+dy,r*1.25*grow,r*.62*grow,0,0,TAU); g.fill(); });
+  }
+  return c;
+}
+
+// A fir bough as two crossed, drooping cards with the painted branch; the snowy side of each faces up.
+function branchCards(mesh, x, y, z, a, len, droop, width, shade, tips) {
+  const dir = [Math.cos(a),0,Math.sin(a)], side = [-Math.sin(a),0,Math.cos(a)];
+  const at = t => [x+dir[0]*len*t, y-droop*t*t+.05*Math.sin(t*Math.PI), z+dir[2]*len*t];
+  const color = tint(0x8f8f8f,shade);
+  mesh.paint(BRANCH,() => {
+    for (const tilt of [.5,-.5]) {
+      const s2 = [side[0]*Math.cos(tilt),Math.sin(Math.abs(tilt)),side[2]*Math.cos(tilt)].map(v => v*width/2);
+      // The edge that sits higher gets the top of the texture (the snowy side).
+      const up = tilt > 0 ? 1 : -1, e = s2.map((v,k) => k === 1 ? v : v*up);
+      for (let k = 0; k < 3; k++) {
+        const t0 = k/3, t1 = (k+1)/3, p0 = at(t0), p1 = at(t1);
+        const A = [p0[0]+e[0],p0[1]+e[1],p0[2]+e[2]], B = [p1[0]+e[0],p1[1]+e[1],p1[2]+e[2]];
+        const C = [p1[0]-e[0],p1[1]-e[1]*2.2,p1[2]-e[2]], D = [p0[0]-e[0],p0[1]-e[1]*2.2,p0[2]-e[2]];
+        mesh.tri(A,B,C,color,[[t0,0],[t1,0],[t1,1]]);
+        mesh.tri(A,C,D,color,[[t0,0],[t1,1],[t0,1]]);
+      }
+    }
   });
+  tips?.push(at(.86));
+}
+
+// Fir made of tiers of drooping branch cards round a dark core, like the town tree in the reference art.
+function fir(mesh, x, z, height, radius, tiers, rnd, tips) {
+  mesh.paint(0,() => mesh.taper(x,height*.08,z,radius*.55,.04,height*.88,0x173f2f,12));
+  for (let j = 0; j < tiers; j++) {
+    const f = j/tiers, y = height*(.12+f*.82), r = radius*(1-f*.9)+.2, count = Math.max(7,Math.round(7+r*5));
+    for (let k = 0; k < count; k++) {
+      const a = k/count*TAU+j*.61+(rnd()-.5)*.3, len = r*(.9+rnd()*.3);
+      branchCards(mesh,x+Math.cos(a)*.05,y,z+Math.sin(a)*.05,a,len,.25+len*.32,.55+len*.26,.82+rnd()*.3,tips);
+    }
+  }
+  // Top shoot.
+  for (let k = 0; k < 5; k++) branchCards(mesh,x,height*.97,z,k*TAU/5,radius*.2+.2,.25,.35,1,null);
+  mesh.paint(0,() => mesh.taper(x,height*.95,z,.07,0,height*.09,0x2b7656,6));
 }
 
 function tree(mesh) {
@@ -558,7 +615,7 @@ function tree(mesh) {
     const r = .13+rnd()*.07, color = BAUBLES[k%BAUBLES.length];
     mesh.line([tx,ty,tz],[tx,ty-.16,tz],.006,0xd9c79a);
     mesh.taper(tx,ty-.2,tz,.04,.035,.05,GOLD,6);
-    mesh.with(GLOSS,() => mesh.ball(tx,ty-.2-r,tz,r,color,9,6));
+    mesh.with(GLOSS,() => mesh.ball(tx,ty-.2-r,tz,r,color,12,8));
   });
   // A spiral garland of warm bulbs from the top down.
   let last;
@@ -1132,7 +1189,7 @@ function solidPiece(mesh, b, i, id, rnd, map) {
   if (b.kind === 'lantern') lantern(mesh,b,i);
   if (b.kind === 'gifts') mesh.paint(0,() => {
     const { x, z, w, d, h } = b;
-    gift(mesh,x,0,z,w,h*.58,d,i%2?0x2f8a83:0xb03a4a,i%2?0xffc97e:0xf2e6c8);
+    gift(mesh,x,0,z,w,h*.58,d,i%2?0x2f8a83:0xb03a4a,i%2?0xffc97e:0xf2e6c8,false,true);
     gift(mesh,x-w*.14,h*.62,z,w*.56,h*.31,d*.62,i%2?0xb83c4a:0x3f63b0,i%3 ? 0xf2c14e : 0xe9f0f4,i%3 === 0);
   });
   if (b.kind === 'arch') {
@@ -1299,7 +1356,7 @@ varying float vDepth;
 varying vec3 vAxis;
 void main(){
   vec4 world = uModel * vec4(aPosition, 1.0);
-  float code = floor(aUV.x / 8.0);
+  float code = floor((aUV.x + 0.5) / 8.0);
   vAxis = code < 0.5 ? vec3(0.0) : mat3(uModel) * (code < 1.5 ? vec3(1.0, 0.0, 0.0) : code < 2.5 ? vec3(0.0, 0.0, 1.0) : vec3(0.0, 1.0, 0.0));
   vec4 view = uView * world;
   gl_Position = uProj * view;
@@ -1342,6 +1399,7 @@ uniform sampler2D uBrick;
 uniform sampler2D uPlaster;
 uniform sampler2D uStone;
 uniform sampler2D uCobble;
+uniform sampler2D uBranch;
 uniform vec4 uPath;
 uniform float uScatter;
 
@@ -1494,7 +1552,7 @@ void main(){
     vec3 N8 = dot(C8, C8) > 1e-10 ? normalize(C8) : V8;
     if (dot(N8, V8) < 0.0) N8 = -N8;
     vec3 K = normalize(vec3(0.55, 0.8, 0.4));
-    float shiny = mod(floor(vUV.x / 2.0) * 2.0, 8.0) >= 2.0 ? 1.0 : 0.0;
+    float shiny = mod(floor((vUV.x + 0.5) / 2.0) * 2.0, 8.0) >= 2.0 ? 1.0 : 0.0;
     col = base * (0.7 + 0.6 * max(dot(N8, K), 0.0) + 0.12 * max(N8.y, 0.0));
     col += vec3(0.85, 0.9, 1.0) * pow(max(dot(reflect(-K, N8), V8), 0.0), mix(8.0, 30.0, shiny)) * mix(0.05, 0.5, shiny);
     col += vec3(0.35, 0.45, 0.6) * pow(1.0 - max(dot(N8, V8), 0.0), 3.0) * 0.22;
@@ -1502,8 +1560,10 @@ void main(){
     gl_FragColor = vec4(col * uTint, 1.0); return;
   }
   float fog = smoothstep(16.0, 88.0, vDepth);
-  float flag = uMode == 0 ? mod(floor(vUV.x / 2.0) * 2.0, 8.0) : 0.0;
-  float kind = uMode == 0 ? floor(vUV.y / 2.0) : 0.0;
+  // Flags and surface kinds are packed as whole numbers in uv; after interpolation 8.0 can arrive as 7.9999,
+  // so decode with half a step of margin (that per-pixel flip was the "noise" on gables and trim).
+  float flag = uMode == 0 ? mod(floor((vUV.x + 0.5) / 2.0) * 2.0, 8.0) : 0.0;
+  float kind = uMode == 0 ? floor((vUV.y + 0.5) / 2.0) : 0.0;
   vec3 Dv = vWorld - uEye;
   float tRay = length(Dv);
   vec3 air = uScatter > 0.0 ? haze(Dv / max(tRay, 0.001), tRay) : vec3(0.0);
@@ -1530,7 +1590,12 @@ void main(){
   if (dot(N, V) < 0.0) N = -N;
   bool gloss = flag >= 2.0;
   float shine = 18.0, wet = 0.0;
-  if (kind > 13.5 && kind < 14.5) {
+  if (kind > 18.5 && kind < 19.5) {
+    // Fir branch card: the painted branch, cut out by its alpha.
+    vec4 br = texture2D(uBranch, vec2(clamp(vUV.x, 0.0, 1.0), clamp(vUV.y - 38.0, 0.0, 1.0)));
+    if (br.a < 0.42) discard;
+    base = br.rgb * vColor * 1.75;
+  } else if (kind > 13.5 && kind < 14.5) {
     // Natural wood: the painted plank texture, brightness taken from the vertex colour.
     vec3 A = dot(vAxis, vAxis) > 0.5 ? abs(vAxis) : abs(N);
     vec2 uv = A.y > 0.75 ? vWorld.xz : vec2(A.x > A.z ? vWorld.z : vWorld.x, vWorld.y);
@@ -2224,7 +2289,7 @@ export class Renderer {
     if (!gl.getProgramParameter(program,gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program));
     gl.useProgram(program);
     this.locations = ['aPosition','aColor','aUV'].map(n => gl.getAttribLocation(program,n));
-    this.uniform = Object.fromEntries(['uView','uProj','uModel','uMode','uSky','uImage','uEye','uMoon','uTint','uLightCount','uTime','uRim','uAmbient','uAlpha','uWood','uBrick','uPlaster','uStone','uCobble','uPath','uScatter']
+    this.uniform = Object.fromEntries(['uView','uProj','uModel','uMode','uSky','uImage','uEye','uMoon','uTint','uLightCount','uTime','uRim','uAmbient','uAlpha','uWood','uBrick','uPlaster','uStone','uCobble','uBranch','uPath','uScatter']
       .map(n => [n,gl.getUniformLocation(program,n)]));
     this.uniform.uLightPos = gl.getUniformLocation(program,'uLightPos[0]') || gl.getUniformLocation(program,'uLightPos');
     this.uniform.uLightCol = gl.getUniformLocation(program,'uLightCol[0]') || gl.getUniformLocation(program,'uLightCol');
@@ -2255,6 +2320,17 @@ export class Renderer {
       };
       image.src = `textures/${name.slice(1).toLowerCase()}.jpg`;
     });
+    // The fir branch is painted here once (needles, a twig and snow on top) and used as an alpha-cut card.
+    gl.uniform1i(this.uniform.uBranch,6);
+    gl.activeTexture(gl.TEXTURE6);
+    const branch = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D,branch);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,false);
+    gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,paintBranch());
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);
     gl.activeTexture(gl.TEXTURE0);
     gl.uniform3fv(this.uniform.uMoon,MOON);
     gl.uniform3fv(this.uniform.uTint,[1,1,1]);
