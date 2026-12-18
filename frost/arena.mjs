@@ -627,7 +627,7 @@ export const MODES = { dm:'Deathmatch', bomb:'Закладка бомби', hide
 // disguised hider rings a bell this often; penalty: HP a seeker loses for shooting a
 // real object; heal: HP back for a hit on a hider; respawn: delay before a found hider
 // joins the seekers; out: delay for a seeker who shot himself to zero.
-export const HIDE = { hide:90, seek:180, post:6, jingle:30, penalty:5, heal:8, out:8, reach:6, whistle:5, whistlePoints:15, fly:3.2 };
+export const HIDE = { hide:60, seek:180, post:6, jingle:30, penalty:5, heal:8, out:8, reach:6, whistle:5, whistlePoints:15, fly:3.2, flyMax:3.4 };
 export const ROLES = { H:{ name:'Ховаються', color:'#38e2a2' }, S:{ name:'Шукачі', color:'#ff4f8b' } };
 const DISGUISE_KINDS = { gifts:'Подарунки', snowman:'Сніговик', pine:'Ялинка', bench:'Лавка', sculpture:'Крижана скульптура', speaker:'Колонка', lamp:'Ліхтар', stall:'Ларьок',
   wreath:'Вінок', stocking:'Шкарпетка', star:'Зірка', candy:'Льодяник', bauble:'Ялинкова куля', bell:'Дзвіночок',
@@ -886,7 +886,9 @@ function hover(p, input, map, dt, R, tall) {
   p.vx = vx; p.vz = vz; p.vy = vy; p.crouch = false;
   if (!collides(p.x+vx*dt,p.y,p.z,map,R,tall)) p.x += vx*dt;
   if (!collides(p.x,p.y,p.z+vz*dt,map,R,tall)) p.z += vz*dt;
-  const floor = floorBelow(p.x,p.z,p.y,map,R), top = Math.min(9,ceilingAbove(p.x,p.z,p.y+tall,map,R)-tall);
+  // Hover no higher than the real hanging decor (about 3.2 m); above that, sink back down.
+  const floor = floorBelow(p.x,p.z,p.y,map,R), cap = Math.max(floor,HIDE.flyMax);
+  const top = Math.min(ceilingAbove(p.x,p.z,p.y+tall,map,R)-tall,p.y > cap ? Math.max(cap,p.y-HIDE.fly*dt) : cap);
   const y = Math.max(floor,Math.min(top,p.y+vy*dt));
   if (!collides(p.x,y,p.z,map,R,tall)) p.y = y;
   p.ground = p.y <= floor+.001;

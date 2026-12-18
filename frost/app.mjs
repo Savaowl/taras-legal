@@ -1812,7 +1812,7 @@ function whistleSound(at, volume) {
   let gainValue = volume, pan = 0;
   if (at && me) {
     const dx = at[0]-me.x, dz = at[1]-me.z, dist = Math.hypot(dx,dz);
-    gainValue = volume/(1+dist*.06);
+    gainValue = volume/(1+dist*.035);
     pan = Math.max(-1,Math.min(1,(dx*Math.cos(yaw)+dz*Math.sin(yaw))/Math.max(dist,1)*.85));
   }
   const out = audio.createStereoPanner ? audio.createStereoPanner() : audio.createGain();
@@ -1870,7 +1870,7 @@ function hideEvent(e, state, you, current) {
     }
   }
   if (e.type === 'whistle') {
-    whistleSound([e.x,e.z],mine ? .05 : .2);
+    whistleSound([e.x,e.z],mine ? .14 : .55);
     if (mine) combatNote(e.pt ? 'Ти свиснув · +1 очко' : 'Ти свиснув');
     else if (you.ro === 'S') hidePings.push({ x:e.x+((e.id*37)%5-2)*.6, z:e.z+((e.id*53)%5-2)*.6, at:clock });
   }
