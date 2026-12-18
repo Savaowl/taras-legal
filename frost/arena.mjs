@@ -575,6 +575,15 @@ export const WEAPONS = [
   gun('SG 550','sniper',4200,'CT',70,.25,30,90,.725,210,{ detail:'Автоматична снайперка', color:0x3a3f45, scope:[.42,.2], scopedSpread:.004, auto:true }),
   gun('M249','mg',5750,null,32,.1,100,200,.775,220,{ detail:'Кулемет на 100 набоїв', color:0x2c3128 }),
   gun('Феєрверк','special',2600,null,100,1.1,2,4,1,220,{ rocket:true, detail:'Ракетниця-салют · відкидає', color:0xc8323f, kick:.13 }),
+  // Party weapons. The last two come only from a surprise gift box («secret»: never on sale).
+  gun('Хлопушка','shotgun',1200,null,8,.7,6,36,.6,240,{ pellets:12, auto:false, confetti:true, knock:9, range:16, head:1.5, kick:.08,
+    detail:'Конфеті в обличчя · відкидає назад', color:0xff5fa2 }),
+  gun('Гірлянда-шокер','special',2200,null,34,.32,20,80,.8,240,{ zap:true, chain:3, range:26, spread:.006, moveSpread:.01, auto:true, kick:.03,
+    detail:'Струм перескакує на ворогів поруч', color:0xffd54a }),
+  gun('Золотий AWP','sniper',0,null,300,1.45,5,0,1,220,{ gold:true, secret:true, head:1, kick:.09, scope:[.42,.16], scopedSpread:.0006,
+    detail:'Тільки з подарунка-сюрпризу · 5 пострілів', color:0xffc93c }),
+  gun('Гумова курка','knife',0,null,55,.55,1,0,1,250,{ melee:true, slot:1, secret:true, chicken:true, knock:12, range:2.7, auto:true,
+    detail:'Пищить і відкидає · тільки з подарунка', color:0xffe14d }),
   gun('Граната','grenade',0,null,0,.6,1,0,1,250,{ auto:false }),
 ];
 export const KNIFE = 0, GRENADE_HAND = WEAPONS.length-1;
@@ -583,10 +592,10 @@ export const BUY_MENU = [
   { key:'shotguns', title:'Дробовики', items:[7,8] },
   { key:'smgs', title:'Пістолети-кулемети', items:[9,10,11,12,13] },
   { key:'rifles', title:'Гвинтівки', items:[14,15,16,17,18,19,20,21,22,23] },
-  { key:'mgs', title:'Кулемети й спецзброя', items:[24,25] },
+  { key:'mgs', title:'Кулемети й спецзброя', items:[24,25,26,27] },
   { key:'ammo1', title:'Набої до основної', price:80, ammo:1 },
   { key:'ammo2', title:'Набої до пістолета', price:50, ammo:2 },
-  { key:'equip', title:'Спорядження', items:['vest','vesthelm','he','flash','smoke','frost','kit'] },
+  { key:'equip', title:'Спорядження', items:['vest','vesthelm','he','flash','smoke','frost','mine','olivier','kit'] },
 ];
 export const EQUIPMENT = {
   vest:{ name:'Кевлар', price:650, detail:'Броня 100' },
@@ -596,18 +605,28 @@ export const EQUIPMENT = {
   flash:{ name:'Світлошумова', price:200, grenade:1, detail:'Засліплює' },
   frost:{ name:'Сніжка', price:300, grenade:2, detail:'Сповільнює' },
   smoke:{ name:'Димова', price:300, grenade:3, detail:'Хмара диму на 15 с' },
+  mine:{ name:'Куля-міна', price:400, grenade:4, detail:'Ялинкова куля: вибухає, коли ворог поруч' },
+  olivier:{ name:'Олів’є-граната', price:300, grenade:5, detail:'Липка калюжа: усі в ній ледве повзуть' },
 };
 export const GRENADES = [
   { name:'HE-граната', detail:'Вибух, шкода й відкидання', price:300, color:0xffae5e, fuse:1.55, max:1 },
   { name:'Світлошумова', detail:'Засліплює тих, хто дивиться', price:200, color:0xfff1b0, fuse:1.12, max:2 },
   { name:'Сніжка', detail:'Сповільнює гравців у зоні', price:300, color:0x8ce2ff, fuse:1.35, max:1 },
   { name:'Димова', detail:'Хмара диму на 15 секунд', price:300, color:0x9aa7b2, fuse:1.6, max:1 },
+  { name:'Куля-міна', detail:'Лежить ялинковою кулею і вибухає, коли ворог поруч', price:400, color:0xd8344a, fuse:Infinity, max:2, mine:true },
+  { name:'Олів’є-граната', detail:'Липка калюжа на 9 секунд сповільнює всіх', price:300, color:0xe8d9a0, fuse:1.3, max:1 },
 ];
+export const MINE = { arm:1.2, reach:1.9, life:120, perOwner:3, range:4.6, damage:110 };
+export const PUDDLE = { radius:3.2, life:9 };
+// Surprise gift box: what can be inside, with weights (index into WEAPONS, or a grenade kind as 'g:N').
+export const SURPRISE = [[28,8],[29,16],[26,16],[27,16],[25,12],[24,10],['g:4',11],['g:5',11]];
+const emptyStock = () => GRENADES.map(() => 0);
 export const SMOKE = { radius:4.6, life:15 };
 export const PICKUPS = {
   tea:{ name:'Гарячий чай', heal:50, respawn:12, color:0xff9d5c },
   gift:{ name:'Подарунок', respawn:18, color:0xd5fa70 },
   boosty:{ name:'Boosty', respawn:60, color:0x7cff5a, secret:true },
+  surprise:{ name:'Подарунок-сюрприз', respawn:25, color:0xb06bff },
 };
 export const STEP = 1 / 25;
 export const EYE = 1.6;
@@ -734,7 +753,8 @@ export const RADIO_MENUS = { KeyZ:[0,1,2,3,4,5], KeyX:[6,7,8,9,10,11,12,13] };
 
 // Black Friday, like the team's Boosty ads: one gun per round -15% "with code BLACK",
 // and with three grenades on you the fourth is free.
-export function itemPrice(entry, p, deal) {
+export function itemPrice(entry, p, deal, free = false) {
+  if (free) return 0;
   if (typeof entry === 'number') {
     const w = WEAPONS[entry];
     return deal && deal.w === entry ? Math.round(w.price*(100-deal.pct)/100/50)*50 : w.price;
@@ -746,7 +766,7 @@ export function itemPrice(entry, p, deal) {
   return item.price;
 }
 function pickDeal() {
-  const pool = WEAPONS.map((w,i) => i).filter(i => i > 0 && i < GRENADE_HAND && WEAPONS[i].price >= 1000);
+  const pool = WEAPONS.map((w,i) => i).filter(i => i > 0 && i < GRENADE_HAND && WEAPONS[i].price >= 1000 && !WEAPONS[i].secret);
   return { w:pool[Math.floor(Math.random()*pool.length)], pct:15 };
 }
 
@@ -815,7 +835,8 @@ for (const [id,map] of Object.entries(MAPS)) {
   }
   map.spawns = clearSpawns;
   // Pickups sit on whatever surface is below them, including decks.
-  map.items = map.pickups.map(([x,z,kind]) => {
+  let gifts = 0;
+  map.items = map.pickups.map(([x,z,kind]) => kind === 'gift' && gifts++ % 2 ? [x,z,'surprise'] : [x,z,kind]).map(([x,z,kind]) => {
     const below = map.solids.filter(b => overlaps(x,z,b,0)).sort((a,b) => b.h-a.h)[0];
     return { x, z, kind, y: below && below.base === undefined ? NaN : below ? below.h : 0 };
   }).filter(item => Number.isFinite(item.y));
@@ -1045,10 +1066,13 @@ export class Match {
     this.events = [];
     this.grenades = [];
     this.rockets = [];
-    this.smokes = [];
+    this.smokes = []; this.puddles = [];
     this.drops = [];
     this.eventId = 0;
     this.mode = this.rules.mode === 'bomb' && this.map.sites ? 'bomb' : this.rules.mode === 'hide' ? 'hide' : 'dm';
+    // Deathmatch is a free-for-all in every sense: the whole shop costs nothing.
+    this.free = this.mode === 'dm';
+    if (this.free) this.deal = null;
     this.items = this.map.items.map(item => ({ ...item, readyAt:0 }));
     if (this.mode === 'bomb') {
       this.score = { T:0, CT:0 };
@@ -1103,7 +1127,7 @@ export class Match {
     p.cash = this.mode === 'bomb' ? STARTING_CASH : this.mode === 'hide' ? 0 : DM_CASH;
     p.primary = -1;
     p.secondary = this.mode === 'hide' ? -1 : this.defaultPistol(p);
-    p.stock = [0,0,0,0];
+    p.stock = emptyStock();
     p.armor = 0;
     p.helmet = false;
     p.kit = false;
@@ -1140,7 +1164,7 @@ export class Match {
       // Seekers: pump shotgun, pistol and the icicle. Hiders carry nothing.
       p.primary = p.role === 'S' ? 7 : -1;
       p.secondary = p.role === 'S' ? 3 : -1;
-      p.stock = [0,0,0,0]; p.armor = 0; p.helmet = false; p.cash = 0;
+      p.stock = emptyStock(); p.armor = 0; p.helmet = false; p.cash = 0;
     } else if (p.secondary < 0 && p.primary < 0) p.secondary = this.defaultPistol(p);
     // Full magazines and reserve for what the player carries.
     for (const index of [p.primary,p.secondary]) if (index >= 0) { p.ammo[index] = WEAPONS[index].capacity; p.reserve[index] = WEAPONS[index].reserve; }
@@ -1290,13 +1314,14 @@ export class Match {
     if (this.mode === 'hide') return { error:'У хованках закупу немає: шукачі отримують дробовик, а ті, хто ховається, — маскування.' };
     if (!this.canBuy()) return { error:'Час закупу минув. Закуп працює на початку раунду.' };
     const pay = price => {
+      if (this.free) return true;
       if (p.cash < price) return false;
       p.cash -= price;
       p.st.spent += price;
       return true;
     };
     if (category === 'weapon') {
-      const w = Number.isInteger(index) && index > 0 && index < GRENADE_HAND ? WEAPONS[index] : null;
+      const w = Number.isInteger(index) && index > 0 && index < GRENADE_HAND && !WEAPONS[index].secret ? WEAPONS[index] : null;
       if (!w) return { error:'Такої зброї немає.' };
       if (this.mode === 'bomb' && w.team && w.team !== p.team) return { error:`Ця зброя тільки для команди «${TEAMS[w.team].name}».` };
       if (index === p.primary || index === p.secondary) return { error:'Ця зброя вже в тебе.' };
@@ -1338,7 +1363,7 @@ export class Match {
       }
       const kind = item.grenade;
       if (p.stock[kind] >= GRENADES[kind].max) return { error:'Більше таких гранат не влізе.' };
-      if (p.stock.reduce((a,b) => a+b,0) >= 4) return { error:'Максимум чотири гранати.' };
+      if (p.stock.reduce((a,b) => a+b,0) >= 5) return { error:'Максимум п’ять гранат.' };
       if (!pay(itemPrice(index,p,this.deal))) return { error:'Замало грошей.' };
       p.stock[kind]++;
       return { ok:true };
@@ -1423,7 +1448,7 @@ export class Match {
       // In bomb mode the victim's best gun drops; armor and grenades are lost.
       const best = victim.primary >= 0 ? victim.primary : victim.secondary;
       if (best > 0) this.dropWeapon(victim,best,true);
-      victim.armor = 0; victim.helmet = false; victim.kit = false; victim.stock = [0,0,0,0];
+      victim.armor = 0; victim.helmet = false; victim.kit = false; victim.stock = emptyStock();
       if (this.bomb.s === 'carried' && this.bomb.by === victim.id) {
         this.bomb = { s:'dropped', x:victim.x, y:victim.y, z:victim.z };
         this.event('bombdrop',{ x:victim.x, z:victim.z });
@@ -1494,7 +1519,8 @@ export class Match {
       hits.push(target ? (zone === 'head' ? 2 : 1) : 0);
       if (target) {
         const falloff = length > w.range*.5 ? 1-.3*(length-w.range*.5)/(w.range*.5) : 1;
-        const entry = damage.get(target) || { amount:0, zone:'legs' };
+        const entry = damage.get(target) || { amount:0, zone:'legs', pellets:0 };
+        entry.pellets++;
         entry.amount += w.damage*(w.damage >= 100 ? 1 : TOUGHNESS)*falloff*(zone === 'head' ? headMul(w) : zone === 'legs' ? .75 : 1);
         if (zone === 'head' || (zone === 'body' && entry.zone === 'legs')) entry.zone = zone;
         damage.set(target,entry);
@@ -1502,7 +1528,12 @@ export class Match {
     }
     p.recoil = Math.min(w.maxRecoil + .02,(p.recoil || 0) + w.recoil);
     this.event('shot', { from: p.id, a: origin, b: ends, h:hits, w: p.weapon });
-    for (const [target,{ amount,zone }] of damage) this.hurt(target, p, Math.round(amount), { w:p.weapon, hs:zone === 'head', zone, pen:w.pen });
+    for (const [target,{ amount,zone,pellets }] of damage) {
+      // Party popper: the more confetti lands, the harder the push.
+      if (w.knock) this.knock(target,forward[0],forward[2],w.knock*Math.min(1,pellets*2/(w.pellets || 1)),3);
+      this.hurt(target, p, Math.round(amount), { w:p.weapon, hs:zone === 'head', zone, pen:w.pen });
+    }
+    if (w.gold && p.ammo[p.weapon] <= 0) this.dropSecret(p);
     if (this.mode === 'hide' && p.role === 'S' && this.phase === 'seek') this.seekerShot(p, origin, forward, w, damage.size > 0);
   }
 
@@ -1539,6 +1570,70 @@ export class Match {
     victim.prop = -1; victim.radius = 0; victim.propH = 0; victim.float = false; victim.hovering = false;
   }
 
+  // A shove along (dx, dz) that also lifts the target a little (popper, chicken, blasts).
+  knock(target, dx, dz, power, lift) {
+    if (target.hp <= 0 || target.prop >= 0 || power <= 0) return;
+    const flat = Math.hypot(dx,dz) || 1;
+    target.vx = (target.vx || 0)+dx/flat*power;
+    target.vz = (target.vz || 0)+dz/flat*power;
+    target.vy = Math.max(target.vy || 0,lift*Math.min(1,power/8));
+    target.ground = false;
+  }
+
+  // The golden AWP is gone once its five shots are used; the hand goes back to the pistol.
+  dropSecret(p) {
+    const index = p.weapon;
+    p.ammo[index] = 0; p.reserve[index] = 0;
+    if (p.primary === index) p.primary = -1;
+    p.weapon = p.secondary >= 0 ? p.secondary : KNIFE;
+    p.scoped = 0;
+    this.event('spent',{ to:p.id, w:index });
+  }
+
+  // Garland taser: a hit-scan bolt, then the current jumps to up to `chain` enemies close to the last one.
+  zap(p, w) {
+    p.st.shots++;
+    p.nextShot = this.time + w.delay;
+    p.ammo[p.weapon]--;
+    p.shieldUntil = 0;
+    const origin = [p.x, p.y + eyeHeight(p), p.z];
+    const forward = direction(p.yaw, p.pitch);
+    const spread = this.spreadOf(p,w), angle = spread*Math.sqrt(Math.random()), theta = Math.random()*Math.PI*2;
+    const right = [Math.cos(p.yaw),0,Math.sin(p.yaw)];
+    const up = [-Math.sin(p.yaw)*Math.sin(p.pitch),Math.cos(p.pitch),Math.cos(p.yaw)*Math.sin(p.pitch)];
+    const ray = forward.map((v,i) => v + right[i]*Math.cos(theta)*angle + up[i]*Math.sin(theta)*angle);
+    const size = Math.hypot(...ray); for (let i=0;i<3;i++) ray[i] /= size;
+    const foe = q => q !== p && q.hp > 0 && !(this.mode === 'bomb' && q.team === p.team) && !(this.mode === 'hide' && q.role === p.role);
+    let length = wallDistance(this.map, origin, ray, w.range), target = null;
+    for (const q of this.players.values()) {
+      if (!foe(q)) continue;
+      const top = q.y + (q.crouch ? 1.4 : 1.93);
+      const hit = rayBox(origin, ray, [q.x-.42, q.y, q.z-.42], [q.x+.42, top, q.z+.42], length);
+      if (hit < length) { length = hit; target = q; }
+    }
+    const points = [origin, origin.map((v,i) => v+ray[i]*length)];
+    const struck = [];
+    let power = 1;
+    while (target && struck.length <= (w.chain || 0)) {
+      struck.push([target,power]);
+      if (struck.length > 1) points.push([target.x,target.y+1.1,target.z]);
+      const from = [target.x,target.y+1.1,target.z];
+      let next = null, best = 7;
+      for (const q of this.players.values()) {
+        if (!foe(q) || struck.some(([t]) => t === q)) continue;
+        const d = Math.hypot(q.x-from[0],q.y+1.1-from[1],q.z-from[2]);
+        if (d < best && lineOfSight(this.map,from,[q.x,q.y+1.1,q.z])) { best = d; next = q; }
+      }
+      target = next; power *= .72;
+    }
+    p.recoil = Math.min(w.maxRecoil + .02,(p.recoil || 0) + w.recoil);
+    this.event('zap',{ from:p.id, pts:points.map(v => v.map(c => Math.round(c*100)/100)), w:p.weapon });
+    for (const [q,k] of struck) {
+      q.iceUntil = Math.max(q.iceUntil || 0,this.time+.45);
+      this.hurt(q,p,Math.round(w.damage*TOUGHNESS*k),{ w:p.weapon, zone:'body', pen:w.pen });
+    }
+  }
+
   slash(p, w) {
     p.nextShot = this.time + w.delay;
     p.shieldUntil = 0;
@@ -1557,8 +1652,11 @@ export class Match {
       const theirs = direction(best.yaw,0);
       backstab = (theirs[0]*(best.x-p.x)+theirs[2]*(best.z-p.z))/Math.max(bestDist,.01) > .45;
     }
-    this.event('slash',{ from:p.id, hit:best ? 1 : 0, x:p.x, z:p.z });
-    if (best) this.hurt(best,p,backstab ? 195 : Math.round(w.damage*TOUGHNESS),{ w:KNIFE, hs:backstab, pen:.85 });
+    if (w.chicken) backstab = false;
+    this.event('slash',{ from:p.id, hit:best ? 1 : 0, x:p.x, z:p.z, c:w.chicken ? 1 : 0 });
+    if (!best) return;
+    if (w.knock) this.knock(best,best.x-p.x,best.z-p.z,w.knock,4.5);
+    this.hurt(best,p,backstab ? 195 : Math.round(w.damage*TOUGHNESS),{ w:p.weapon, hs:backstab, pen:.85 });
   }
 
   launch(p, w) {
@@ -1622,7 +1720,11 @@ export class Match {
     const y = p.y + eyeHeight(p) - .15;
     let x = p.x + ray[0]*.35, z = p.z + ray[2]*.35;
     if (collides(x,y,z,this.map,.15)) { x = p.x; z = p.z; }
-    this.grenades.push({ id: ++this.eventId, kind, owner: p.id, x, z, y,
+    if (GRENADES[kind].mine) {
+      const mine = this.grenades.filter(g => g.kind === kind && g.owner === p.id);
+      if (mine.length >= MINE.perOwner) this.grenades = this.grenades.filter(g => g !== mine[0]);
+    }
+    this.grenades.push({ id: ++this.eventId, kind, owner: p.id, x, z, y, born:this.time,
       dx: ray[0] * 11 + (p.vx || 0)*.5, dz: ray[2] * 11 + (p.vz || 0)*.5, dy: ray[1] * 11 + 3.8, burst: this.time + GRENADES[kind].fuse });
     this.event('toss',{ from:p.id, kind });
     if (!p.stock[kind]) {
@@ -1634,27 +1736,43 @@ export class Match {
 
   projectiles(dt) {
     this.smokes = this.smokes.filter(s => s.until > this.time);
+    this.puddles = (this.puddles || []).filter(d => d.until > this.time);
+    // Olivier puddle: anyone standing in it is stuck to the floor (same slow as the frost grenade).
+    for (const d of this.puddles) for (const p of this.players.values()) {
+      if (p.hp > 0 && Math.abs(p.y-d.y) < .9 && Math.hypot(p.x-d.x,p.z-d.z) < d.r) p.iceUntil = Math.max(p.iceUntil || 0,this.time+.3);
+    }
     this.grenades = this.grenades.filter(g => {
+      if (GRENADES[g.kind].mine) {
+        if (this.time-g.born > MINE.life) return false;
+        if (g.armed && this.time >= g.armed && this.time < g.burst) {
+          const owner = this.players.get(g.owner);
+          const near = [...this.players.values()].some(q => q.hp > 0 && q.id !== g.owner && !(this.mode === 'bomb' && owner && q.team === owner.team) &&
+            Math.hypot(q.x-g.x,q.z-g.z) < MINE.reach && q.y < g.y+1.2 && q.y+1.9 > g.y-.5);
+          if (near) g.burst = this.time;
+        }
+      }
       if (this.time >= g.burst) {
-        this.event('burst', { x:g.x, y:g.y, z:g.z, kind:g.kind });
+        const blast = GRENADES[g.kind].mine;
+        this.event('burst', { x:g.x, y:g.y, z:g.z, kind:blast ? 0 : g.kind });
         if (g.kind === 3) { this.smokes.push({ id:g.id, x:g.x, y:g.y+1.2, z:g.z, r:SMOKE.radius, born:this.time, until:this.time+SMOKE.life }); return false; }
+        if (g.kind === 5) { this.puddles.push({ id:g.id, x:g.x, y:floorBelow(g.x,g.z,g.y+.2,this.map,.2), z:g.z, r:PUDDLE.radius, until:this.time+PUDDLE.life }); return false; }
         for (const p of this.players.values()) {
           if (p.hp <= 0) continue;
           // A flash is about the eyes; the other grenades hit the body.
           const delta = [p.x - g.x, p.y + (g.kind === 1 ? eyeHeight(p) : 0.9) - g.y, p.z - g.z];
           const dist = Math.hypot(...delta);
           const ray = delta.map(v => v / Math.max(dist,0.01));
-          const range = [5.2,26,5.2][g.kind];
+          const range = blast ? MINE.range : [5.2,26,5.2][g.kind];
           if (dist > range || wallDistance(this.map,[g.x,g.y,g.z],ray,dist) < dist-.02) continue;
           const power = 1-dist/range;
-          if (g.kind === 0) {
+          if (g.kind === 0 || blast) {
             const flat = Math.hypot(delta[0],delta[2]) || 1;
             const push = 9.5*power;
             p.vx = (p.vx || 0) + delta[0]/flat*push;
             p.vz = (p.vz || 0) + delta[2]/flat*push;
             p.vy = Math.max(p.vy || 0,1.5+4.2*power);
             p.ground = false;
-            this.hurt(p,this.players.get(g.owner),Math.round(98*power),{ w:-1, pen:.6, zone:'body' });
+            this.hurt(p,this.players.get(g.owner),Math.round((blast ? MINE.damage : 98)*power),{ w:blast ? -4 : -1, pen:.6, zone:'body' });
           }
           if (g.kind === 1) {
             const look = direction(p.yaw,p.pitch);
@@ -1686,6 +1804,7 @@ export class Match {
       else g.x += g.dx * dt;
       if (collides(g.x, g.y-r*.8, g.z + g.dz * dt, this.map, r, r*1.6)) { g.dz *= -0.5; g.dx *= .85; this.event('tink',{ x:g.x, z:g.z }); }
       else g.z += g.dz * dt;
+      if (GRENADES[g.kind].mine && !g.armed && g.y <= floor+.01 && Math.hypot(g.dx,g.dz) < .4) { g.dx = g.dz = 0; g.armed = this.time+MINE.arm; }
       return true;
     });
   }
@@ -1699,6 +1818,26 @@ export class Match {
         if (item.kind === 'tea') {
           if (p.hp >= 100) continue;
           p.hp = Math.min(100,p.hp+PICKUPS.tea.heal);
+        } else if (item.kind === 'surprise') {
+          const total = SURPRISE.reduce((a,[,w]) => a+w,0);
+          let roll = Math.random()*total, prize = SURPRISE[0][0];
+          for (const [what,weight] of SURPRISE) { if ((roll -= weight) < 0) { prize = what; break; } }
+          if (typeof prize === 'string') {
+            const kind = Number(prize.slice(2));
+            p.stock[kind] = GRENADES[kind].max;
+            this.event('surprise',{ to:p.id, n:p.name, g:kind });
+          } else {
+            const w = WEAPONS[prize];
+            if (p.primary >= 0 && p.primary !== prize) this.dropWeapon(p,p.primary,true);
+            p.primary = prize;
+            p.ammo[prize] = w.capacity;
+            p.reserve[prize] = w.reserve;
+            p.weapon = prize;
+            p.reloadAt = 0;
+            p.scoped = 0;
+            p.nextShot = Math.max(p.nextShot,this.time+.4);
+            this.event('surprise',{ to:p.id, n:p.name, w:prize });
+          }
         } else if (item.kind === 'boosty') {
           // Easter egg: "jedna miarka z wodą" — 12 s of speed, high jumps and full health.
           p.boostUntil = this.time+12;
@@ -2150,13 +2289,13 @@ export class Match {
       const bot = [...this.players.values()].find(p => p.bot && p.team === from);
       if (!bot) break;
       bot.team = from === 'T' ? 'CT' : 'T';
-      bot.primary = -1; bot.secondary = this.defaultPistol(bot); bot.stock = [0,0,0,0];
+      bot.primary = -1; bot.secondary = this.defaultPistol(bot); bot.stock = emptyStock();
     }
     this.round++;
     this.deal = pickDeal();
     this.grenades = [];
     this.rockets = [];
-    this.smokes = [];
+    this.smokes = []; this.puddles = [];
     this.drops = [];
     for (const item of this.items) item.readyAt = 0;
     if (fresh) {
@@ -2169,7 +2308,7 @@ export class Match {
     this.phaseEnds = this.time + BOMB.freeze;
     for (const p of this.players.values()) {
       if (fresh) { this.resetLoadout(p); p.kills = 0; p.deaths = 0; p.st = freshStats(); }
-      else if (p.hp <= 0) { p.primary = -1; p.secondary = this.defaultPistol(p); p.stock = [0,0,0,0]; p.armor = 0; p.helmet = false; p.kit = false; }
+      else if (p.hp <= 0) { p.primary = -1; p.secondary = this.defaultPistol(p); p.stock = emptyStock(); p.armor = 0; p.helmet = false; p.kit = false; }
       this.spawn(p);
     }
     const ts = [...this.players.values()].filter(p => p.team === 'T');
@@ -2312,7 +2451,7 @@ export class Match {
     this.drops = [];
     this.grenades = [];
     this.rockets = [];
-    this.smokes = [];
+    this.smokes = []; this.puddles = [];
     for (const p of all) { this.resetLoadout(p); p.hp = 0; p.out = false; }
     // Seekers first, so hiders are placed away from them.
     for (const p of order) this.spawn(p);
@@ -2473,7 +2612,7 @@ export class Match {
         if (p.weapon === GRENADE_HAND) { if (p.stock[p.grenadeType]) { this.toss(p,p.grenadeType); p.nextShot = this.time + .6; } }
         else if (w.melee) this.slash(p,w);
         else if (p.ammo[p.weapon] > 0) {
-          if (w.rocket) this.launch(p,w); else this.shoot(p,w);
+          if (w.rocket) this.launch(p,w); else if (w.zap) this.zap(p,w); else this.shoot(p,w);
         } else if (firePressed) { this.event('dry',{ from:p.id, w:p.weapon }); p.nextShot = this.time + .25; }
       }
     }
@@ -2569,9 +2708,10 @@ export class Match {
         w:p.weapon, a:p.ammo[p.weapon], res:p.reserve[p.weapon] ?? 0, pri:p.primary, sec:p.secondary,
         cash:p.cash, stock:[...p.stock], ro:p.role, pr:p.prop ?? -1, po:p.propRot || 0, out:p.out ? 1 : 0, hv:p.hovering ? 1 : 0, mh:p.maxHp || 100, pts:p.pts || 0, bo:p.boost || 0, gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, fl:p.flashLen || 0, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
         rc:f(p.recoil || 0), sc:p.scoped, team:p.team, act:f(p.act || 0), wait:p.waiting, reload: p.reloadAt, s: p.spawnSeq, respawn: p.respawnAt, ack: p.input.seq || 0, mk: p.bot ? undefined : p.cmdAck || 0 })),
-      n: this.grenades.map(({ id, kind, x, y, z }) => ({ id, kind, x:f(x), y:f(y), z:f(z) })), e:this.events,
+      n: this.grenades.map(({ id, kind, x, y, z, armed }) => ({ id, kind, x:f(x), y:f(y), z:f(z), ar:armed && this.time >= armed ? 1 : 0 })), e:this.events,
       rk: this.rockets.map(({ id, x, y, z, dx, dy, dz }) => ({ id, x:f(x), y:f(y), z:f(z), dx:f(dx), dy:f(dy), dz:f(dz) })),
       sm: this.smokes.map(({ id, x, y, z, r, born, until }) => ({ id, x:f(x), y:f(y), z:f(z), r, born:f(born), until:f(until) })),
+      pd: (this.puddles || []).map(({ id, x, y, z, r, until }) => ({ id, x:f(x), y:f(y), z:f(z), r, until:f(until) })), free:this.free ? 1 : 0,
       dr: this.drops.map(({ id, w, x, y, z }) => ({ id, w, x:f(x), y:f(y), z:f(z) })),
       u: this.items.map(item => this.mode !== 'hide' && item.readyAt <= this.time ? 1 : 0),
       mode:this.mode, buy:this.canBuy(), deal:this.deal, ...(this.awards && { aw:this.awards }),

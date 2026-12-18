@@ -2181,6 +2181,45 @@ const NEW_GUNS = [
   makeGun({ len:.84, body:0x3a3f45, stock:'solid', cheek:true, mag:'curved', scope:'big', barrel:.3, bipod:true }),            // SG 550
   makeGun({ len:.74, body:0x2c3128, stock:'solid', mag:'box', handle:true, shroud:true, bipod:true, barrel:.22, thick:.02, place:[.24,-.25,-.6] }), // M249
   OLD_GUNS.find(g => g.rocket) || GUNS[7],                              // Феєрверк
+  { // Хлопушка — a giant party popper: striped cone, pull string, wooden grip.
+    place:[.22,-.24,-.56], muzzle:[0,.02,-.52], fore:[0,-.06,-.22], magAt:[0,0,0],
+    body(m) {
+      m.with(GLOSS,() => tube(m,0,.02,.06,-.5,.035,.1,0xff5fa2,10));
+      for (let i=0;i<5;i++) { const z = -.04-i*.1, r = .04+(i+.5)*.012; tube(m,0,.02,z,z-.025,r+.004,r+.006,i%2 ? 0xffd54a : 0x61edd5,10); }
+      m.with(GLOW,() => { for (let i=0;i<9;i++) m.box(Math.sin(i*2.4)*.06,.02+Math.cos(i*2.4)*.06,-.49,.018,.018,.006,ornament[i%4]); });
+      m.box(0,-.1,.08,.045,.14,.06,0x6e4529); m.box(0,-.01,.1,.01,.01,.08,0xf3ede2);
+    },
+    mag() {},
+  },
+  { // Гірлянда-шокер — a battery box wrapped in a string of lights with two prongs.
+    place:[.23,-.23,-.58], muzzle:[0,.02,-.42], fore:[0,-.07,-.2], magAt:[0,-.08,.02],
+    body(m) {
+      m.box(0,.0,-.1,.09,.09,.42,0x1f3a2a); m.box(0,-.12,.1,.05,.15,.07,0x22262a);
+      m.box(0,.06,.05,.07,.04,.12,0x2b2e31);
+      for (const sx of [-1,1]) m.with(GLOSS,() => m.box(sx*.025,.0,-.36,.012,.012,.1,STEEL));
+      m.with(GLOW,() => {
+        for (let i=0;i<10;i++) { const a = i*1.3, z = .06-i*.042; m.ball(Math.cos(a)*.058,Math.sin(a)*.058,z,.013,ornament[i%4],5,3); }
+        m.ball(0,.0,-.42,.018,0xfff6c4,6,4);
+      });
+      for (let i=0;i<10;i++) { const a = i*1.3, z = .06-i*.042; m.box(Math.cos(a)*.05,Math.sin(a)*.05,z,.008,.008,.04,0x1c2a1f); }
+    },
+    mag(m) { m.box(0,-.06,0,.07,.07,.1,0xffd54a); m.box(0,-.02,0,.075,.012,.105,0x22262a); },
+  },
+  makeGun({ len:.9, body:0xe0ac2a, grip:0x7a5a12, metal:0xc99a1e, stock:'solid', cheek:true, bolt:true, mag:'straight', magLen:.1, scope:'big', barrel:.36, thick:.02, muzzle:0xb8860b, bipod:true }), // Золотий AWP
+  { // Гумова курка — the rubber chicken, held by the legs.
+    place:[.24,-.24,-.48], muzzle:[0,.05,-.36], fore:[-.2,-.3,-.1], magAt:[0,-.4,0], melee:true,
+    body(m) {
+      m.box(0,-.15,.06,.035,.13,.035,0xff9b2e);
+      m.with(GLOSS,() => {
+        m.ball(0,.0,-.12,.075,0xffe14d,8,6,.8);
+        m.ball(0,.02,-.25,.05,0xffe14d,8,6);
+        m.box(0,.0,-.31,.03,.022,.05,0xff8a1e);
+      });
+      m.box(0,.075,-.25,.012,.04,.05,0xe8323f);
+      for (const sx of [-1,1]) { m.box(sx*.035,.035,-.27,.006,.012,.012,0x111111); m.box(sx*.07,.0,-.1,.02,.06,.09,0xffd23a); }
+    },
+    mag() {},
+  },
   { grenade:true, place:[.2,-.26,-.5], muzzle:[0,0,-.3], fore:[0,0,0], magAt:[0,0,0], body() {}, mag() {} },
 ];
 GUNS.length = 0;
@@ -2649,7 +2688,7 @@ export class Renderer {
     return texture;
   }
 
-  render({ mapId, camera, stamp, players = [], grenades = [], effects = [], items = [], names = false, hand, profile = false, bomb = null, rockets = [], smokes = [], drops = [] }) {
+  render({ mapId, camera, stamp, players = [], grenades = [], effects = [], items = [], names = false, hand, profile = false, bomb = null, rockets = [], smokes = [], drops = [], puddles = [] }) {
     const gl = this.gl;
     const { canvas } = this;
     const { x,y,z,yaw,pitch } = camera;
@@ -2799,6 +2838,15 @@ export class Renderer {
           const t = (stamp*.6+k/3)%1;
           glow.sprite([item.x+Math.sin(t*9+k)*.05,bobY+.4+t*.5,item.z],.09+t*.08,tint(0xffffff,.22*(1-t)),right,up);
         }
+      } else if (item.kind === 'surprise') {
+        // Surprise box: a purple gift with a gold ribbon, slowly turning, with a pulsing glow.
+        gift(mesh,item.x,bobY-.22,item.z,.5,.44,.5,0x7b3cff,0xffd54a);
+        mesh.with(GLOW,() => mesh.ball(item.x,bobY+.42+Math.sin(stamp*4)*.04,item.z,.07,0xffe680,6,4));
+        glow.sprite([item.x,bobY+.1,item.z],1.5+Math.sin(stamp*3)*.25,tint(0xb06bff,.42),right,up);
+        for (let k=0;k<4;k++) {
+          const a = spin*1.4+k*Math.PI/2;
+          glow.sprite([item.x+Math.cos(a)*.45,bobY+.25+Math.sin(stamp*2+k)*.15,item.z+Math.sin(a)*.45],.16,tint(ornament[k],.8),right,up);
+        }
       } else if (item.kind === 'boosty') {
         // Secret green Boosty jar: one scoop with water.
         mesh.taper(item.x,bobY-.22,item.z,.2,.2,.42,0x3fbf4a,12);
@@ -2848,19 +2896,64 @@ export class Renderer {
       for (let k=1;k<9;k++) glow.sprite([r.x-d[0]*k*.35,r.y-d[1]*k*.35,r.z-d[2]*k*.35],.25+k*.06,tint(ornament[k%4],.35*(1-k/9)),right,up);
     }
     for (const g of grenades) {
+      if (GRENADES[g.kind]?.mine) {
+        // A Christmas bauble lying in the snow; once armed it blinks red every second.
+        mesh.with(GLOSS,() => mesh.ball(g.x,g.y-.02,g.z,.14,GRENADES[g.kind].color,10,7));
+        mesh.box(g.x,g.y+.13,g.z,.05,.04,.05,0xd9c07a);
+        if (g.ar && (stamp*1.2+g.id*.37)%1 < .18) glow.sprite([g.x,g.y+.17,g.z],.35,[1,.15,.12],right,up);
+        shadow.blot(g.x,Math.max(.066,g.y-.15),g.z,.4,.4,[.45,0,0]);
+        continue;
+      }
+      if (g.kind === 5) {
+        mesh.taper(g.x,g.y-.1,g.z,.07,.15,.12,0xf3ede2,10);
+        mesh.taper(g.x,g.y+.02,g.z,.13,.12,.03,0xe8d9a0,10);
+        for (let k=0;k<4;k++) mesh.box(g.x+Math.cos(k*1.7)*.07,g.y+.05,g.z+Math.sin(k*1.7)*.07,.03,.03,.03,k%2 ? 0x6fbf3c : 0xff8a2a);
+        shadow.blot(g.x,Math.max(.066,g.y-.6),g.z,.45,.45,[.5,0,0]);
+        continue;
+      }
       mesh.taper(g.x,g.y-.15,g.z,.15,.11,.28,GRENADES[g.kind ?? 0].color,8);
       mesh.with(GLOW,() => mesh.box(g.x,g.y+.12,g.z,.06,.06,.06,(stamp*6|0)%2 ? 0xff5050 : 0x501010));
       glow.sprite([g.x,g.y,g.z],.45,tint(GRENADES[g.kind ?? 0].color,.35),right,up);
       shadow.blot(g.x,Math.max(.066,g.y-.6),g.z,.45,.45,[.5,0,0]);
     }
+    for (const d of puddles) {
+      // Olivier on the snow: a creamy disc with peas, carrot and egg bits; it shrinks in its last second.
+      const r = d.r*Math.min(1,Math.max(.2,d.left ?? 1)), y0 = d.y+.07, n = 20;
+      for (let i=0;i<n;i++) {
+        const a0 = i/n*TAU, a1 = (i+1)/n*TAU, w0 = 1+.08*Math.sin(i*2.7+d.id), w1 = 1+.08*Math.sin((i+1)*2.7+d.id);
+        mesh.tri([d.x,y0,d.z],[d.x+Math.cos(a1)*r*w1,y0,d.z+Math.sin(a1)*r*w1],[d.x+Math.cos(a0)*r*w0,y0,d.z+Math.sin(a0)*r*w0],0xe6d590);
+      }
+      const rr = rng((d.id*41)>>>0);
+      for (let i=0;i<26;i++) {
+        const a = rr()*TAU, q = Math.sqrt(rr())*r*.9;
+        mesh.box(d.x+Math.cos(a)*q,y0+.025,d.z+Math.sin(a)*q,.09,.05,.09,[0x6fbf3c,0xff8a2a,0xfff8e6,0xd8c070][i%4],rr()*3);
+      }
+    }
     for (const e of effects) {
+      if (e.type === 'zap' && e.age < .22) {
+        // The garland bolt: a jagged, flickering line through every target, with a bulb flash at each one.
+        const rr = rng(((e.id || 1)*131+Math.floor(stamp*30))>>>0), fade = 1-e.age/.22;
+        for (let k=0;k+1<e.pts.length;k++) {
+          const a = e.pts[k], b = e.pts[k+1];
+          let prev = k ? a : a.map((v,i) => v+(b[i]-v)*.04);
+          for (let j=1;j<=7;j++) {
+            const t = j/7, jitter = j === 7 ? 0 : .22;
+            const point = a.map((v,i) => v+(b[i]-v)*t+(rr()-.5)*jitter);
+            glow.beam(prev,point,.05,tint(0xfff2a0,1.6*fade).map(c => Math.min(1,c)),eye);
+            glow.beam(prev,point,.12,tint(ornament[(j+k)%4],.5*fade),eye);
+            prev = point;
+          }
+          glow.sprite(b,.9,tint(ornament[k%4],fade),right,up);
+        }
+      }
       if (e.type === 'shot') {
         const mine = e.from === hand?.id;
         e.b.forEach((end,k) => {
           const struck = e.h?.[k];
           if (e.age < .09) {
             const start = e.a.map((value,i) => value + (end[i]-value)*(mine ? .06 : .03));
-            glow.beam(start,end,e.w === 1 ? .025 : .04,tint(WEAPONS[e.w].color,1.4*(1-e.age/.09)).map(c => Math.min(1,c+.25)),eye);
+            const color = WEAPONS[e.w]?.confetti ? ornament[k%4] : WEAPONS[e.w].color;
+            glow.beam(start,end,e.w === 1 ? .025 : .04,tint(color,1.4*(1-e.age/.09)).map(c => Math.min(1,c+.25)),eye);
           }
           if (e.age < .5) {
             // Impact puff: snow on walls, festive confetti on players.
@@ -2870,7 +2963,7 @@ export class Renderer {
               const v = [r()-.5,r()*.9+.2,r()-.5].map(c => c*(struck ? 3.4 : 2.4));
               const px = end[0]+v[0]*e.age, py = end[1]+v[1]*e.age-4.5*e.age*e.age, pz = end[2]+v[2]*e.age;
               const s = (struck ? .07 : .06)*(1-e.age/.5);
-              mesh.box(px,py,pz,s,s,s,struck ? (struck === 2 ? 0xffe26b : ornament[i%4]) : 0xe8f2f8,r()*3);
+              mesh.box(px,py,pz,s,s,s,struck || WEAPONS[e.w]?.confetti ? (struck === 2 ? 0xffe26b : ornament[(i+k)%4]) : 0xe8f2f8,r()*3);
             }
             if (e.age < .15) glow.sprite(end,struck === 2 ? .5 : .28,tint(struck ? 0xffd27a : 0xcfe8ff,.5*(1-e.age/.15)),right,up);
           }

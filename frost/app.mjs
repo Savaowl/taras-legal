@@ -29,7 +29,7 @@ const ROOMS = !TG || Boolean(API);
 let serverAwake = false;
 const wakeServer = () => fetch(API+'/api/sounds',{ cache:'no-store',signal:AbortSignal.timeout(70000) }).then(r => { serverAwake = r.ok; }).catch(() => {});
 if (ROOMS) wakeServer();
-const grenadeIcons = ['✹','✦','❄','☁'];
+const grenadeIcons = ['✹','✦','❄','☁','●','≋'];
 const presses = [0,0,0,0];
 const settings = {
   get(key) { try { return localStorage.getItem(`frost:${key}`) || ''; } catch { return ''; } },
@@ -700,7 +700,7 @@ const shotProfiles = [[175,.11,2100],[122,.22,1200],[245,.085,3500],[135,.18,270
 // Bundled samples stand in for guns without their own CS file; the rate changes the character.
 const SHOT_FALLBACK = [null,['carol',1.35],['carol',1.2],['carol',1.25],['carol',1],['carol',1.3],['carol',1.3],['snowgun',1],['snowgun',1.12],
   ['lights',1.3],['lights',1.4],['lights',1.25],['lights',1.15],['lights',1.35],['citrus',.95],['citrus',1.08],['citrus',1],['citrus',1.12],
-  ['citrus',1.05],['citrus',1.1],['ice',1.2],['ice',1],['ice',1.1],['ice',1.12],['lights',1]];
+  ['citrus',1.05],['citrus',1.1],['ice',1.2],['ice',1],['ice',1.1],['ice',1.12],['lights',1],null,['snowgun',.78],null,['ice',.85]];
 function shotSound(index,volume) {
   if (!audio || muted || audio.state !== 'running') return;
   if (shotClips.has(index)) return playClip(shotClips.get(index),volume,3);
@@ -1263,11 +1263,11 @@ function blocked(info) {
 }
 function priceOf(info) {
   const { you, state } = session;
-  return itemPrice(info.weapon ? WEAPONS.indexOf(info.weapon) : info.equip,you,state.deal);
+  return itemPrice(info.weapon ? WEAPONS.indexOf(info.weapon) : info.equip,you,state.deal,Boolean(state.free));
 }
 function priceText(info) {
   const cost = priceOf(info);
-  if (cost === 0) return 'ПОДАРУНОК';
+  if (cost === 0) return session.state.free ? 'БЕЗКОШТОВНО' : 'ПОДАРУНОК';
   return cost < info.price && !(info.equip === 'vesthelm') ? `$${cost} −${session.state.deal.pct}%` : `$${cost}`;
 }
 function bar(label, value) {
@@ -1349,7 +1349,7 @@ function renderLoadout() {
 function renderBuy() {
   if (!shop.open || !session?.you) return;
   const { you, state } = session;
-  display('shop-coins',tokenFormat.format(you.cash));
+  display('shop-coins',state.free ? '∞' : tokenFormat.format(you.cash));
   const deal = state.deal && WEAPONS[state.deal.w];
   display('buy-deal',deal ? `Black Friday: ${deal.name} −${state.deal.pct}%, а четверта граната в подарунок` : '');
   const cats = BUY_MENU.map((cat,i) => {
@@ -1609,7 +1609,7 @@ function receive(state) {
   if (current.state?.round !== state.round) {
     current.cashChangeUntil = 0;
     $('cash-change').hidden = true;
-  } else if (old && old.cash !== you.cash) {
+  } else if (old && old.cash !== you.cash && !state.free) {
     const delta = you.cash-old.cash;
     $('cash-change').dataset.tone = delta > 0 ? 'earn' : 'spend';
     status('cash-change',`${delta > 0 ? '+' : '−'}${tokenFormat.format(Math.abs(delta))} жет.`);
@@ -1689,7 +1689,7 @@ function receive(state) {
       const thrower = state.p.find(p => p.id === e.from);
       if (thrower && (state.mode !== 'bomb' || thrower.team === you.team)) playNamed(['fireinhole.wav','ct_fireinhole.wav'],.1);
     }
-    if (e.type === 'pick' && e.to === current.id) {
+    if (e.type === 'pick' && e.to === current.id && e.kind !== 'surprise') {
       if (!sfx('coin',.6)) { tone(660,990,.12,.04,'sine'); tone(990,1320,.14,.03,'sine',.08); }
       voice('power_up',.6,.15);
       combatNote(e.kind === 'tea' ? `+${PICKUPS.tea.heal} HP · ${PICKUPS.tea.name}` : e.kind === 'boosty' ? 'BOOSTY · jedna miarka z wodą · швидкість і стрибки 12 с' : `${PICKUPS.gift.name} · граната й +100 жет.`);
@@ -1713,7 +1713,13 @@ function receive(state) {
         sfx('hurt_'+voiceOf(victim.hero),e.to === current.id ? .7 : .9,{ at:e.to === current.id ? null : [victim.x,victim.z] });
       }
     }
-    if (e.type === 'slash') {
+    if (e.type === 'slash' && e.c) {
+      // Rubber chicken: a squeak (two quick rising tones), louder on a hit.
+      const near = e.from === current.id ? 1 : 1/(1+Math.hypot(you.x-e.x,you.z-e.z)*.15);
+      tone(1150,1700,.09,.06*near,'square'); tone(1500,2300,.14,(e.hit ? .07 : .045)*near,'square',.08);
+      if (e.from === current.id) kickAt = clock;
+    }
+    if (e.type === 'slash' && !e.c) {
       const near = e.from === current.id ? 1 : 1/(1+Math.hypot(you.x-e.x,you.z-e.z)*.15);
       if (!playNamed(e.hit ? ['knife_hit1.wav','knife_hit2.wav','knife_hit3.wav','knife_hit4.wav'] : ['knife_slash1.wav','knife_slash2.wav'],.16*near)) {
         sfx('swoosh',.6,{ at:e.from === current.id ? null : [e.x,e.z], rate:1.2 });
@@ -1727,6 +1733,27 @@ function receive(state) {
       if (e.from === current.id) { kickAt = clock; viewKick = Math.min(.14,viewKick+WEAPONS[7].kick); }
       tone(110,45,.35,.06/(1+(at ? Math.hypot(you.x-at[0],you.z-at[1])*.1 : 0)),'sawtooth');
     }
+    if (e.type === 'zap') {
+      const at = e.from === current.id ? null : [e.pts[0][0],e.pts[0][2]];
+      const near = 1/(1+(at ? Math.hypot(you.x-at[0],you.z-at[1])*.15 : 0));
+      tone(1800,120,.16,.05*near,'sawtooth'); tone(2600,900,.1,.03*near,'square',.03);
+      if (e.pts.length > 2) tone(2200,400,.12,.04*near,'sawtooth',.08);
+      if (e.from === current.id) { kickAt = clock; viewKick = Math.min(.12,viewKick+WEAPONS[e.w].kick); }
+      current.effects.push({ ...e, at:clock });
+    }
+    if (e.type === 'surprise') {
+      const what = e.w !== undefined ? WEAPONS[e.w].name : GRENADES[e.g].name+(GRENADES[e.g].max > 1 ? ' ×'+GRENADES[e.g].max : '');
+      if (e.to === current.id) {
+        for (let i=0;i<4;i++) tone(660+i*220,990+i*220,.12,.04,'triangle',i*.07);
+        if (e.w !== undefined) weapon = e.w;
+        combatNote(`🎁 Сюрприз: ${what}!`);
+        current.combatNoteUntil = clock+3;
+      } else if (e.w !== undefined && WEAPONS[e.w].gold) {
+        combatNote(`⚠ ${e.n} отримав Золотий AWP`);
+        current.combatNoteUntil = clock+3;
+      }
+    }
+    if (e.type === 'spent' && e.to === current.id) { weapon = you.w; combatNote(`${WEAPONS[e.w].name} порожній`); }
     if (e.type === 'live') voice('war_go_go_go',.85);
     if (e.type === 'chat') showChat(e);
     if (e.type === 'egg') easterEgg(e,current);
@@ -1778,6 +1805,7 @@ function receive(state) {
       if (e.kind === 2) sfx('glass',.5,{ at:[e.x,e.z] });
       if (e.kind === 1 && playNamed(['flashbang-1.wav','flashbang-2.wav'],volume*2)) { current.effects.push({ ...e, at:clock }); continue; }
       if (e.kind === 3) { if (!playNamed(['sg_explode.wav'],volume*2)) tone(400,120,.6,volume*.4,'sawtooth'); current.effects.push({ ...e, at:clock }); continue; }
+      if (e.kind === 5) { tone(220,70,.35,volume*.5,'triangle'); tone(140,60,.3,volume*.4,'sine',.05); current.effects.push({ ...e, at:clock }); continue; }
       if (e.kind === 4) { sfx('crash',.35,{ at:[e.x,e.z] }); for (let i=0;i<6;i++) tone(900+Math.random()*1500,300,.12,volume*.25,'triangle',.08+i*.05); }
       const clip = bundledClips.get(soundNames[5+(e.kind === 4 ? 0 : e.kind)]);
       if (!e.kind && customAudio) fireworks(volume);
@@ -2049,7 +2077,7 @@ function updateHud() {
   display('frags-label',state.mode === 'hide' ? 'ЗНАЙШОВ' : 'ФРАГИ');
   display('deaths-label',state.mode === 'hide' ? 'ОЧКИ' : 'СМЕРТІ');
   display('deaths',state.mode === 'hide' ? you.pts || 0 : you.d);
-  const cash = tokenFormat.format(you.cash);
+  const cash = state.free ? '∞' : tokenFormat.format(you.cash);
   display('match-cash',cash);
   display('pause-cash',cash);
   display('pause-frags',you.k);
@@ -2089,7 +2117,7 @@ function updateHud() {
       author.textContent = e.from;
       const weaponName = document.createElement('span');
       weaponName.className = 'feed-weapon';
-      weaponName.textContent = e.w >= 0 ? (e.hide ? '🔍 '+WEAPONS[e.w].name : WEAPONS[e.w].name) : e.w === -2 ? 'Мегахлопавка' : e.w === -3 ? 'штраф' : GRENADES[0].name;
+      weaponName.textContent = e.w >= 0 ? (e.hide ? '🔍 '+WEAPONS[e.w].name : WEAPONS[e.w].name) : e.w === -2 ? 'Мегахлопавка' : e.w === -3 ? 'штраф' : e.w === -4 ? GRENADES[4].name : GRENADES[0].name;
       const killer = state.p.find(p => p.id === e.fromId), dead = state.p.find(p => p.id === e.toId);
       if (killer?.team) author.className = `team-${killer.team}`;
       if (e.hide) author.className = 'role-S';
@@ -2500,7 +2528,7 @@ function renderMatch(dt) {
   if (scoped) camera.fov = WEAPONS[you.w]?.scope?.[scoped-1] || .5;
   $('scope').hidden = !scoped || (WEAPONS[you.w]?.scope?.[0] || 1) > .6;
   $('crosshair').hidden = scoped || (hideMode && you.ro === 'S' && state.phase === 'hide');
-  const markers = renderer.render({ mapId:current.map,camera,stamp:clock,players:drawn,grenades:state.n,items,bomb:bombView,rockets:state.rk || [],smokes:(state.sm || []).map(sm => ({ ...sm,t:state.t-sm.born })),drops:state.dr || [],
+  const markers = renderer.render({ mapId:current.map,camera,stamp:clock,players:drawn,grenades:state.n,items,bomb:bombView,rockets:state.rk || [],smokes:(state.sm || []).map(sm => ({ ...sm,t:state.t-sm.born })),puddles:(state.pd || []).map(d => ({ ...d,left:d.until-state.t })),drops:state.dr || [],
     effects:current.effects.map(e=>({ ...e,age:clock-e.at })),names:active || Boolean(spectating),
     hand:canMove && !outside && !scoped ? { id:current.id,hero:you.hero,weapon:you.w,kick:Math.max(0,1-(clock-kickAt)*9),moving,
       reload:you.reload ? Math.min(1,Math.max(0,1-(you.reload-state.t)/1.25)) : 0,
