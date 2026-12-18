@@ -627,7 +627,9 @@ export const MODES = { dm:'Deathmatch', bomb:'Закладка бомби', hide
 // disguised hider rings a bell this often; penalty: HP a seeker loses for shooting a
 // real object; heal: HP back for a hit on a hider; respawn: delay before a found hider
 // joins the seekers; out: delay for a seeker who shot himself to zero.
-export const HIDE = { hide:60, seek:180, post:6, jingle:30, penalty:5, heal:8, out:8, reach:6, whistle:5, whistlePoints:15, fly:3.2, flyMax:3.4 };
+// Deathmatch: seconds on the death screen (with its one-line ad) before you are back.
+export const DM_RESPAWN = 4;
+export const HIDE = { hide:60, seek:180, post:9, jingle:30, penalty:5, heal:8, out:8, reach:6, whistle:5, whistlePoints:15, fly:3.2, flyMax:3.4 };
 export const ROLES = { H:{ name:'Ховаються', color:'#38e2a2' }, S:{ name:'Шукачі', color:'#ff4f8b' } };
 const DISGUISE_KINDS = { gifts:'Подарунки', snowman:'Сніговик', pine:'Ялинка', bench:'Лавка', sculpture:'Крижана скульптура', speaker:'Колонка', lamp:'Ліхтар', stall:'Ларьок',
   wreath:'Вінок', stocking:'Шкарпетка', star:'Зірка', candy:'Льодяник', bauble:'Ялинкова куля', bell:'Дзвіночок',
@@ -824,6 +826,15 @@ export function onIce(map,x,z) {
   return Boolean(map.ice?.some(([ix,iz,w,d]) => Math.abs(x-ix)<w/2 && Math.abs(z-iz)<d/2));
 }
 
+// Weapon weight and the scope slow you down; the client uses the same number to predict its own movement.
+export const moveScale = (weapon, scoped) => (WEAPONS[weapon]?.speed ?? 250)/250*(scoped ? .62 : 1);
+// One client frame of movement, replayed by the server exactly as the client ran it: [index, forward, side, yaw, flags, dt].
+export const CMD_FLAGS = { jump:1, walk:2, crouch:4 };
+export function packCmd(i, input, dt) {
+  return [i, input.forward || 0, input.side || 0, Math.round((input.yaw || 0)*1e4)/1e4,
+    (input.jump ? 1 : 0)|(input.walk ? 2 : 0)|(input.crouch ? 4 : 0), Math.round(Math.min(.1,Math.max(0,dt))*1e4)/1e4];
+}
+export const unpackCmd = c => ({ forward:Math.sign(c[1]) || 0, side:Math.sign(c[2]) || 0, yaw:c[3], jump:Boolean(c[4] & 1), walk:Boolean(c[4] & 2), crouch:Boolean(c[4] & 4), dt:c[5] });
 export function move(p,input,map,dt) {
   const forward=input.forward || 0, side=input.side || 0, yaw=input.yaw || 0;
   const R = p.radius || PLAYER_RADIUS, tall = p.propH || STAND;
@@ -1096,6 +1107,9 @@ export class Match {
   }
 
   spawn(p) {
+    // Movement sent before the respawn must not move the fresh body.
+    if (p.cmds?.length) p.cmdAck = p.cmds.at(-1).i;
+    p.cmds = []; p.moveBudget = 0;
     const others = [...this.players.values()].filter(other => other !== p && other.hp > 0);
     let safest = this.map.spawns[0], bestScore = -Infinity;
     let teamSpawns = this.mode === 'bomb' && p.team ? (p.team === 'T' ? this.map.tSpawns : this.map.ctSpawns) : null;
@@ -1140,6 +1154,21 @@ export class Match {
   input(id, data) {
     const p = this.players.get(id);
     if (!p || !data || typeof data !== 'object') return;
+    if (Array.isArray(data.mv) && !p.bot) {
+      p.cmds ||= [];
+      for (const c of data.mv.slice(-120)) {
+        if (!Array.isArray(c) || c.length < 6 || !Number.isSafeInteger(c[0]) || c[0] < (p.cmdNext || 1)) continue;
+        const [i,f,sd,y,fl,d] = c;
+        if (![f,sd,y,fl,d].every(Number.isFinite)) continue;
+        p.cmds.push({ i, ...unpackCmd([i,f,sd,y % (Math.PI*2),fl,Math.min(.1,Math.max(0,d))]) });
+        p.cmdNext = i+1;
+      }
+      // Never hold more than ~0.4 s of someone's movement: older frames are dropped (the client corrects itself).
+      let queued = p.cmds.reduce((a,c) => a+c.dt,0);
+      while (p.cmds.length && queued > .4) { queued -= p.cmds[0].dt; p.cmdAck = p.cmds.shift().i; }
+      p.cmdMode = true;
+      p.cmdAt = this.time;
+    }
     if (Number.isSafeInteger(data.seq) && data.seq > 0) {
       if (data.seq <= (p.lastSeq || 0)) return;
       p.lastSeq = data.seq;
@@ -1163,6 +1192,30 @@ export class Match {
     if (Number.isSafeInteger(data.rotSeq) && data.rotSeq > (p.rotSeq || 0) && data.rotSeq <= 1e9) { p.rotSeq = data.rotSeq; p.rotPending = true; }
     if (Number.isSafeInteger(data.whistleSeq) && data.whistleSeq > (p.whistleSeq || 0) && data.whistleSeq <= 1e9) { p.whistleSeq = data.whistleSeq; p.whistlePending = true; }
     p.lastInput = this.time;
+  }
+
+  // Online players send every frame of their movement with its length; replaying them exactly keeps the server where
+  // the player's own screen put them, so there is nothing to correct when they stop. A budget of real time (4% slack
+  // for clock drift) keeps a sped-up client from moving faster than everyone else.
+  replayMoves(p, input, frozen, jumpPressed, dt) {
+    p.cmds ||= [];
+    p.moveBudget = Math.min(.4,(p.moveBudget || 0)+dt*1.04);
+    if (frozen) {
+      if (p.cmds.length) p.cmdAck = p.cmds.at(-1).i;
+      p.cmds.length = 0; p.moveBudget = 0;
+      move(p,{ ...input,forward:0,side:0,jump:false },this.map,dt);
+      return;
+    }
+    let moved = false, jump = jumpPressed;
+    while (p.cmds.length && p.cmds[0].dt <= p.moveBudget+1e-6) {
+      const c = p.cmds.shift();
+      p.moveBudget -= c.dt;
+      move(p,{ ...input,...c,jump:c.jump || jump },this.map,c.dt);
+      jump = false; p.cmdAck = c.i; moved = true;
+    }
+    // Nothing arrived for a while (tab hidden, lag): keep gravity and stops working.
+    if (!moved && !p.cmds.length && this.time-(p.cmdAt || 0) > .3) { move(p,{ ...input,forward:0,side:0,jump:false },this.map,dt); p.moveBudget -= dt; }
+    p.yaw = input.yaw ?? p.yaw; p.pitch = input.pitch ?? p.pitch;
   }
 
   freeSpot(p, shape) {
@@ -1358,7 +1411,7 @@ export class Match {
     if (victim.hp) return;
     victim.deaths++;
     victim.streak = 0;
-    victim.respawnAt = this.mode === 'bomb' && this.phase !== 'warmup' ? Infinity : this.time + 1.5;
+    victim.respawnAt = this.mode === 'bomb' && this.phase !== 'warmup' ? Infinity : this.time + DM_RESPAWN;
     victim.act = 0;
     if (this.mode === 'hide') return this.hideDeath(victim,attacker,info);
     if (this.mode === 'bomb') {
@@ -2388,10 +2441,11 @@ export class Match {
       if (input.grenadeType !== undefined && p.stock[input.grenadeType]) p.grenadeType = input.grenadeType;
       const w = WEAPONS[p.weapon];
       p.scoped = w.scope && !p.reloadAt ? Math.min(w.scope.length,input.scope || 0) : 0;
-      p.speedScale = w.speed/250*(p.scoped ? .62 : 1);
+      p.speedScale = moveScale(p.weapon,p.scoped);
       p.boost = p.boostUntil > this.time ? 1 : 0;
       const fromX = p.x, fromZ = p.z;
-      move(p, jumpPressed ? { ...input,jump:true } : input, this.map, dt);
+      if (p.cmdMode && !p.bot) this.replayMoves(p,input,frozen,jumpPressed,dt);
+      else move(p, jumpPressed ? { ...input,jump:true } : input, this.map, dt);
       p.st.moved += Math.hypot(p.x-fromX,p.z-fromZ);
       p.st.alive += dt;
       if (dropPressed) this.dropWeapon(p,p.weapon);
@@ -2509,7 +2563,7 @@ export class Match {
         c:p.crouch, hp:p.hp, ar:Math.round(p.armor || 0), hm:p.helmet, kit:p.kit, k:p.kills, d:p.deaths,
         w:p.weapon, a:p.ammo[p.weapon], res:p.reserve[p.weapon] ?? 0, pri:p.primary, sec:p.secondary,
         cash:p.cash, stock:[...p.stock], ro:p.role, pr:p.prop ?? -1, po:p.propRot || 0, out:p.out ? 1 : 0, hv:p.hovering ? 1 : 0, mh:p.maxHp || 100, pts:p.pts || 0, bo:p.boost || 0, gt:p.grenadeType, slow:p.slow, flash:p.flashUntil, fl:p.flashLen || 0, sh:p.shieldUntil > this.time ? f(p.shieldUntil) : 0,
-        rc:f(p.recoil || 0), sc:p.scoped, team:p.team, act:f(p.act || 0), wait:p.waiting, reload: p.reloadAt, s: p.spawnSeq, respawn: p.respawnAt, ack: p.input.seq || 0 })),
+        rc:f(p.recoil || 0), sc:p.scoped, team:p.team, act:f(p.act || 0), wait:p.waiting, reload: p.reloadAt, s: p.spawnSeq, respawn: p.respawnAt, ack: p.input.seq || 0, mk: p.bot ? undefined : p.cmdAck || 0 })),
       n: this.grenades.map(({ id, kind, x, y, z }) => ({ id, kind, x:f(x), y:f(y), z:f(z) })), e:this.events,
       rk: this.rockets.map(({ id, x, y, z, dx, dy, dz }) => ({ id, x:f(x), y:f(y), z:f(z), dx:f(dx), dy:f(dy), dz:f(dz) })),
       sm: this.smokes.map(({ id, x, y, z, r, born, until }) => ({ id, x:f(x), y:f(y), z:f(z), r, born:f(born), until:f(until) })),

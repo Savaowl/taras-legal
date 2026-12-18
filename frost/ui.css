@@ -332,3 +332,11 @@ input[type=range]{accent-color:var(--sun)}
 .hide-mode .prop-picker{bottom:196px}
 .hide-mode .obj-hint{bottom:150px}
 @media(max-width:640px){.hide-mode .prop-picker{bottom:176px}}
+/* Hide and seek: every player's points at the end of the match, under the podium. */
+.award-board{list-style:none;margin:0 0 12px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
+.award-board li{display:grid;grid-template-columns:26px 1fr auto;align-items:center;gap:8px;padding:6px 10px;border-radius:12px;background:rgba(20,6,60,.55);border:2px solid var(--edge)}
+.award-board li i{font-style:normal;font-weight:1000;color:#ffd54a;text-align:center}
+.award-board li b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.award-board li span{font-size:.8rem;opacity:.9;white-space:nowrap}
+.award-board li.you{border-color:#ffd54a}
+.score.round-end{border-color:#ffd54a!important}

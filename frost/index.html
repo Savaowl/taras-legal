@@ -138,6 +138,7 @@
       <section id="awards" class="awards" hidden aria-live="polite">
         <header><small id="awards-kicker">Матч завершено</small><h2 id="awards-title">Підсумки</h2><span id="awards-timer"></span></header>
         <ol id="podium" class="podium"></ol>
+        <ol id="award-board" class="award-board" hidden></ol>
         <ul id="award-list" class="award-list"></ul>
       </section>
       <div class="match-bottom">
@@ -174,7 +175,7 @@
       </div>
     </div>
     <div id="score" class="score" hidden>
-      <div class="score-head"><h2>Рахунок</h2><span id="score-round"></span></div>
+      <div class="score-head"><h2 id="score-title">Рахунок</h2><span id="score-round"></span></div>
       <table><thead><tr><th scope="col">#</th><th scope="col">Гравець</th><th scope="col" id="score-col-k">Фраги</th><th scope="col" id="score-col-d">Смерті</th></tr></thead><tbody id="scores"></tbody></table>
     </div>
     <div id="pause" class="pause">
@@ -188,6 +189,7 @@
         <nav class="pause-menu" aria-label="Дії">
           <button class="pause-row" id="pause-shop" type="button"><span>Закуп</span><kbd>B</kbd></button>
           <button class="pause-row" id="match-controls" type="button"><span>Керування</span></button>
+          <button class="pause-row" id="open-browser" type="button" hidden><span>Відкрити в браузері: курсор ховається</span></button>
           <button class="pause-row leave" id="leave" type="button"><span>Вийти в лобі</span></button>
         </nav>
         <div class="pause-stats" id="pause-stats" hidden>

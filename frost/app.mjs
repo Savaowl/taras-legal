@@ -1,7 +1,7 @@
 import { MAPS, WEAPONS, GRENADES, PICKUPS, DEFAULT_RULES, MAX_PLAYERS, roomRules, Match, STEP, move, eyeHeight, direction, lineOfSight, siteAt, TEAMS, BOMB, KNIFE, GRENADE_HAND, BUY_MENU, EQUIPMENT } from './arena.mjs';
 import { Renderer, scenic, firstPerson, preloadHeroes } from './render.mjs';
 import { HEROES, modelHeroes, playerHero } from './heroes.mjs';
-import { RADIO, RADIO_MENUS, itemPrice, HIDE, ROLES, propName, propShape, propTypes, propLabel } from './arena.mjs';
+import { RADIO, RADIO_MENUS, itemPrice, HIDE, ROLES, propName, propShape, propTypes, propLabel, moveScale, packCmd, unpackCmd } from './arena.mjs';
 
 const $ = id => document.getElementById(id);
 const home = $('home');
@@ -994,8 +994,13 @@ function exit(message = '', keepalive = false) {
 $('leave').addEventListener('click', () => exit());
 window.addEventListener('pagehide', () => { if (session) exit('',true); });
 
+// Telegram's built-in browser often may not hide the mouse; a real browser can. Offer it on computers.
+const TG_DESKTOP = TG && ['tdesktop','macos','weba','webk','unigram'].includes(TG.platform);
+$('open-browser').hidden = !TG_DESKTOP;
+$('open-browser').addEventListener('click',() => { try { TG.openLink(location.href.split('#')[0]); } catch { window.open(location.href,'_blank'); } });
 function activateFallback() {
   if (!session || session.state?.closed || document.pointerLockElement === canvas) return;
+  if (TG_DESKTOP && !session.toldBrowser) { session.toldBrowser = true; combatNote('Telegram не дає сховати курсор. Esc → «Відкрити в браузері»'); session.combatNoteUntil = clock+6; }
   freeAim = true;
   pause.hidden = true;
   $('fallback-keys').hidden = false;
@@ -1007,7 +1012,8 @@ async function enterArena() {
   const current = session;
   current.quietLock = false;
   enableSound();
-  if (current.fallback || typeof canvas.requestPointerLock !== 'function') { activateFallback(); return; }
+  // Even after falling back to drag-to-look, every click asks for the mouse again: the fallback is never permanent.
+  if (typeof canvas.requestPointerLock !== 'function') { activateFallback(); return; }
   try { await canvas.requestPointerLock(); current.lockFails = 0; }
   catch { if (session === current) lockRefused(current); }
 }
@@ -1017,7 +1023,9 @@ function lockRefused(current) {
   // The promise rejection and the pointerlockerror event report the same refusal.
   if (performance.now()-(current.refusedAt || 0) < 100) return;
   current.refusedAt = performance.now();
-  current.lockFails = (current.lockFails || 0)+1;
+  // Clicks during Chrome's ~1 s pause after Esc are refused by design; they must not push us into drag-to-look.
+  if (performance.now()-(current.unlockedAt || 0) > 1600) current.lockFails = (current.lockFails || 0)+1;
+  if (current.fallback) { activateFallback(); return; }
   if (current.lockFails >= 3) { current.fallback = true; activateFallback(); return; }
   pause.hidden = true;
   $('resume-hint').hidden = false;
@@ -1033,10 +1041,13 @@ document.addEventListener('pointerlockchange', () => {
     $('fallback-keys').hidden = true;
     pause.hidden = true;
     $('resume-hint').hidden = true;
-  } else if (shop.open && !shop.matches(':modal')) {
+  } else {
+    session.unlockedAt = performance.now();
+    if (shop.open && !shop.matches(':modal')) {
     // Esc released the mouse while shopping: close the shop, no pause menu.
     shop.close();
-  } else if (!freeAim && $('resume-hint').hidden) showPause();
+    } else if (!freeAim && $('resume-hint').hidden) showPause();
+  }
 });
 document.addEventListener('pointerlockerror', () => {
   if (!session) return;
@@ -1539,7 +1550,7 @@ function quickResume() {
   pause.hidden = true;
   if (document.pointerLockElement === canvas) { $('resume-hint').hidden = true; return; }
   $('resume-hint').hidden = false;
-  if (session.fallback || typeof canvas.requestPointerLock !== 'function') { activateFallback(); $('resume-hint').hidden = true; return; }
+  if (typeof canvas.requestPointerLock !== 'function') { activateFallback(); $('resume-hint').hidden = true; return; }
   session.quietLock = true;
   try { canvas.requestPointerLock()?.catch?.(() => {}); } catch { /* A click resumes. */ }
 }
@@ -1567,6 +1578,7 @@ async function sendInput(current) {
   if ((current.sending || 0) >= 3) return;
   current.sending = (current.sending || 0)+1;
   const input = { ...controls(true), seq:++current.seq };
+  if (current.cmds?.length) input.mv = current.cmds.slice(-120);
   const sentAt = performance.now();
   try {
     const response = await fetch(endpoint(current,'input'),{ method:'POST',headers:{ 'Content-Type':'application/json', Authorization:`Bearer ${current.token}` },
@@ -1605,6 +1617,7 @@ function receive(state) {
   }
   if (!old || old.s !== you.s) {
     current.predicted = { ...you };
+    current.cmds = []; current.history = [];
     yaw = you.yaw;
     pitch = you.pitch;
     if (!old || !has(you,weapon) || state.mode === 'hide') weapon = you.w; // hide and seek: the role decides the loadout
@@ -1834,6 +1847,8 @@ function hideEvent(e, state, you, current) {
   const mine = e.to === current.id;
   if (e.type === 'hround') {
     current.blooded = false;
+    // Points at the start of the round, so the round's table can show what each player earned.
+    current.ptsAtRound = new Map(current.state?.p.map(p => [p.id,p.pts || 0]) || []);
     const seeker = you.ro === 'S';
     current.propSel = null; current.propWant = -1;
     announceText([`РАУНД ${e.n}`],seeker ? `Ти шукач · заплющ очі на ${HIDE.hide} с` : `Ховайся! ${HIDE.hide} секунд · Q / E — вибери предмет`,seeker ? 'S' : 'H');
@@ -2092,6 +2107,15 @@ function updateHud() {
   }
   const showAwards = Boolean(state.aw && (state.reset || state.phase === 'over'));
   if (showAwards) renderAwards(state); else if (!$('awards').hidden) { $('awards').hidden = true; session.awardsKey = ''; }
+  // Hide and seek: between rounds the points table opens by itself, best first, with what each earned this round.
+  const roundTable = state.mode === 'hide' && state.phase === 'post';
+  if (roundTable !== Boolean(session.roundTable)) {
+    session.roundTable = roundTable;
+    if (!keys.has('Tab')) $('score').hidden = !roundTable;
+    $('score').classList.toggle('round-end',roundTable);
+    session.scoreKey = '';
+  }
+  if (roundTable) updateScore();
   const down = $('down');
   down.hidden = showAwards || !(state.reset || you.hp <= 0) || (state.mode === 'bomb' && state.phase !== 'warmup') || (state.mode === 'hide' && you.out);
   if (!down.hidden) {
@@ -2258,6 +2282,18 @@ function renderAwards(state) {
     li.append(portrait(a.hero,a.n),title,who,quote);
     return li;
   }));
+  // Hide and seek: everyone's points, not just the podium.
+  const all = state.mode === 'hide' ? roundOrder(state) : [];
+  $('award-board').hidden = !all.length;
+  $('award-board').replaceChildren(...all.map((p,i) => {
+    const li = document.createElement('li');
+    if (p.id === session.id) li.className = 'you';
+    const place = document.createElement('i'); place.textContent = i+1;
+    const name = document.createElement('b'); name.textContent = p.n;
+    const pts = document.createElement('span'); pts.textContent = `${p.pts || 0} оч. · знайшов ${p.k}`;
+    li.append(place,name,pts);
+    return li;
+  }));
   box.hidden = false;
   sfx('levelup',.4);
   if (document.pointerLockElement === canvas) { /* keep playing view; overlay is read-only */ }
@@ -2268,17 +2304,20 @@ function updateScore() {
   const board = roundOrder(session.state);
   if (session.state.mode === 'bomb') board.sort((a,b) => (a.team === b.team ? 0 : a.team === 'T' ? -1 : 1) || b.k-a.k);
   const hide = session.state.mode === 'hide';
-  const key = JSON.stringify(board.map(p => [p.id,p.k,p.d,p.hp > 0,p.ro,p.pts]));
+  const key = JSON.stringify(board.map(p => [p.id,p.k,p.d,p.hp > 0,p.ro,p.pts]))+session.state.phase;
   display('score-col-k',hide ? 'Знайшов' : 'Фраги');
   display('score-col-d',hide ? 'Очки' : 'Смерті');
-  if (hide) display('score-round',`Раунд ${session.state.round} з ${session.rules.rounds} · Ховаються ${session.state.score.H} : ${session.state.score.S} Шукачі`);
+  const roundEnd = hide && session.state.phase === 'post';
+  display('score-title',roundEnd ? `Очки після раунду ${session.state.round}` : 'Рахунок');
+  if (hide) display('score-round',`${roundEnd ? '' : `Раунд ${session.state.round} з ${session.rules.rounds} · `}Ховаються ${session.state.score.H} : ${session.state.score.S} Шукачі`);
   else display('score-round',session.state.mode === 'bomb' ? `Грінчі ${session.state.score.T} : ${session.state.score.CT} Варта · до ${session.rules.rounds} перемог` : `Раунд ${session.state.round} · до ${session.rules.frags} фрагів`);
   if (session.scoreKey === key) return;
   session.scoreKey = key;
   $('scores').replaceChildren(...board.map((p,index) => {
     const row = document.createElement('tr');
     row.className = [p.id === session.id ? 'you' : '',p.team ? `team-${p.team}` : '',hide ? `role-${p.ro}` : '',(p.team || hide) && p.hp <= 0 ? 'dead' : ''].join(' ');
-    for (const value of [index+1,hide ? `${p.ro === 'S' ? '🔍' : '🎁'} ${p.n}` : p.n,p.k,hide ? p.pts || 0 : p.d]) {
+    const gain = hide && session.ptsAtRound ? (p.pts || 0)-(session.ptsAtRound.get(p.id) ?? 0) : 0;
+    for (const value of [index+1,hide ? `${p.ro === 'S' ? '🔍' : '🎁'} ${p.n}` : p.n,p.k,hide ? `${p.pts || 0}${gain > 0 ? ` (+${gain})` : ''}` : p.d]) {
       const cell = document.createElement('td');
       cell.textContent = value;
       row.append(cell);
@@ -2323,27 +2362,49 @@ function renderMatch(dt) {
   else if (canMove && !frozen) {
     predicted.slow = you.slow;
     predicted.boost = you.bo;
-    move(predicted,input,MAPS[current.map],dt);
+    predicted.speedScale = moveScale(you.w,you.sc);
     if (predicted.prop !== you.pr) { predicted.prop = you.pr; Object.assign(predicted,{ x:you.x,y:you.y,z:you.z }); current.history = []; }
-    // Reconcile against what we predicted back when the server had our input: the latest snapshot shows the
-    // server about one round trip (plus input and tick batching) behind us. Comparing with that moment of our
-    // own history, not with "now", stops the constant tug backwards that felt like lag.
     const history = current.history ||= [];
-    history.push({ t:clock, x:predicted.x, y:predicted.y, z:predicted.z });
-    while (history.length > 2 && history[0].t < clock-1.2) history.shift();
-    const behind = Math.min(.5,Math.max(.03,(current.ping || 80)/1000+.045));
-    const at = current.lastFrame-behind;
-    let then = history[0];
-    for (const h of history) { if (h.t > at) break; then = h; }
-    const error = [you.x-then.x,you.y-then.y,you.z-then.z];
-    const dist = Math.hypot(...error);
-    if (dist > 1.6) { Object.assign(predicted,{ x:you.x,y:you.y,z:you.z }); current.history = []; }
-    else if (dist > .04) {
-      const f = Math.min(1,dt*(moving ? 4 : 8));
-      const fix = error.map(e => e*f);
-      predicted.x += fix[0]; predicted.y += fix[1]; predicted.z += fix[2];
-      // The fix is now part of our past too, so the same error is not applied twice.
-      for (const h of history) { h.x += fix[0]; h.y += fix[1]; h.z += fix[2]; }
+    if (you.mk !== undefined) {
+      // Every frame of movement goes to the server with its length, and the server replays it exactly. The snapshot
+      // says which frame it got to (mk), so we compare with our own position after that very frame: no guessing.
+      const cmd = packCmd(current.cmdNext = (current.cmdNext || 0)+1,input,dt), frame = unpackCmd(cmd);
+      move(predicted,{ ...input,...frame },MAPS[current.map],frame.dt);
+      (current.cmds ||= []).push(cmd);
+      if (current.cmds.length > 240) current.cmds.splice(0,current.cmds.length-240);
+      history.push({ i:cmd[0], x:predicted.x, y:predicted.y, z:predicted.z });
+      if (history.length > 480) history.splice(0,history.length-480);
+      current.cmds = current.cmds.filter(c => c[0] > you.mk);
+      const k = history.findIndex(h => h.i === you.mk);
+      if (k >= 0) {
+        history.splice(0,k);
+        const then = history[0], error = [you.x-then.x,you.y-then.y,you.z-then.z], dist = Math.hypot(...error);
+        // Only something the server did on its own (a blast, a teleport) leaves a gap: close it quickly, or at once if big.
+        if (dist > .02) {
+          current.debugCorr?.push([you.mk,current.cmdNext,+dist.toFixed(3),+error[0].toFixed(3),+error[2].toFixed(3)]);
+          const f = dist > 1.6 ? 1 : Math.min(1,dt*12), fix = error.map(e => e*f);
+          predicted.x += fix[0]; predicted.y += fix[1]; predicted.z += fix[2];
+          for (const h of history) { h.x += fix[0]; h.y += fix[1]; h.z += fix[2]; }
+        }
+      }
+    } else {
+      // Older server: reconcile against our position about one round trip ago.
+      move(predicted,input,MAPS[current.map],dt);
+      history.push({ t:clock, x:predicted.x, y:predicted.y, z:predicted.z });
+      while (history.length > 2 && history[0].t < clock-1.2) history.shift();
+      const behind = Math.min(.5,Math.max(.03,(current.ping || 80)/1000+.045));
+      const at = current.lastFrame-behind;
+      let then = history[0];
+      for (const h of history) { if (h.t > at) break; then = h; }
+      const error = [you.x-then.x,you.y-then.y,you.z-then.z];
+      const dist = Math.hypot(...error);
+      if (dist > 1.6) { Object.assign(predicted,{ x:you.x,y:you.y,z:you.z }); current.history = []; }
+      else if (dist > .04) {
+        const f = Math.min(1,dt*(moving ? 4 : 8));
+        const fix = error.map(e => e*f);
+        predicted.x += fix[0]; predicted.y += fix[1]; predicted.z += fix[2];
+        for (const h of history) { h.x += fix[0]; h.y += fix[1]; h.z += fix[2]; }
+      }
     }
   }
   const seen = new Set();
@@ -2367,7 +2428,7 @@ function renderMatch(dt) {
     const avatarSrc = selected === 'custom' ? `${API}/api/avatar?id=${p.id}` : '';
     Object.assign(model,{ n:p.n,hp:p.hp,moving:stride,hero:selected,avatarSrc,crouch:p.c,shield:p.sh > state.t,team:p.team,
       mate:bombMode && p.team === you.team || hideMode && (p.ro === you.ro || you.out), pitch:p.pitch, scoped:p.sc, prop:p.pr ?? -1, propRot:p.po || 0, hover:Boolean(p.hv), ro:p.ro,
-      propTop:p.pr >= 0 ? propShape(MAPS[current.map],p.pr,p.po || 0).height : 0 });
+      propTop:p.pr >= 0 ? propShape(MAPS[current.map],p.pr,p.po || 0).height : 0, w:hideMode && p.ro === 'H' ? -1 : p.w });
     if (model.lastProp !== model.prop) { model.lastProp = model.prop; Object.assign(model,{ x:p.x,y:p.y,z:p.z }); }
     for (const axis of ['x','y','z']) model[axis] += (p[axis]-model[axis])*f;
     model.yaw += Math.atan2(Math.sin(p.yaw-model.yaw),Math.cos(p.yaw-model.yaw))*f;
@@ -2416,7 +2477,7 @@ function renderMatch(dt) {
   if (!camera) camera = outside ? chase(predicted,yaw,viewPitch,eyeLevel) :
     firstPerson(predicted,yaw,viewPitch-(you.hp > 0 ? 0 : .15),clock,moving,eyeLevel-landDip);
   const drawn = outside ? [...otherPlayers,{ id:current.id,n:you.n,x:predicted.x,y:predicted.y,z:predicted.z,yaw,hp:you.hp,
-    moving,hero:playerHero(you.hero,you.av),avatarSrc:you.av && hero === 'custom' ? avatar : '',crouch:predicted.crouch,team:you.team,self:true,prop:you.pr ?? -1,propRot:you.po || 0,hover:Boolean(you.hv) }] : otherPlayers;
+    moving,hero:playerHero(you.hero,you.av),avatarSrc:you.av && hero === 'custom' ? avatar : '',crouch:predicted.crouch,team:you.team,self:true,w:hideMode && you.ro === 'H' ? -1 : weapon,prop:you.pr ?? -1,propRot:you.po || 0,hover:Boolean(you.hv) }] : otherPlayers;
   // The bomb: on a carrier's back, dropped, or planted with a faster blink as time runs out.
   let bombView = null;
   if (bombMode && state.bomb) {

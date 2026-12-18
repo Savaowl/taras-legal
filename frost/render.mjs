@@ -1860,6 +1860,7 @@ const RX = a => { const c=Math.cos(a), s=Math.sin(a); return [1,0,0,0, 0,c,s,0, 
 const RY = a => { const c=Math.cos(a), s=Math.sin(a); return [c,0,-s,0, 0,1,0,0, s,0,c,0, 0,0,0,1]; };
 const RZ = a => { const c=Math.cos(a), s=Math.sin(a); return [c,s,0,0, -s,c,0,0, 0,0,1,0, 0,0,0,1]; };
 const chain = (...ms) => ms.reduce((a,b) => multiply(a,b));
+const SCALE = k => [k,0,0,0, 0,k,0,0, 0,0,k,0, 0,0,0,1];
 const point = (m,[x,y,z]) => [m[0]*x+m[4]*y+m[8]*z+m[12], m[1]*x+m[5]*y+m[9]*z+m[13], m[2]*x+m[6]*y+m[10]*z+m[14]];
 const smooth = t => t <= 0 ? 0 : t >= 1 ? 1 : t*t*(3-2*t);
 const lerp3 = (a,b,t) => a.map((v,i) => v+(b[i]-v)*t);
@@ -2397,6 +2398,23 @@ export class Renderer {
 
   setQuality(name) { this.quality = QUALITY[name] || QUALITY.high; }
 
+  // Static meshes of a held weapon (body, magazine, pump) for other players' hands, built once per weapon.
+  heldGun(w) {
+    this.heldGuns ||= new Map();
+    if (!this.heldGuns.has(w)) {
+      const gun = GUNS[w], parts = [];
+      const add = (build, offset) => { const m = new Mesh(); build(m); if (m.vertices.length) parts.push([this.buffer(m),offset]); };
+      if (gun.grenade) add(m => { m.taper(0,-.05,0,.06,.05,.13,0x6a8f3a,8); m.box(0,.09,0,.025,.04,.025,METAL); });
+      else {
+        add(m => gun.body(m));
+        if (gun.mag) add(m => gun.mag(m),T(...gun.magAt));
+        if (gun.pumpMesh) add(m => gun.pumpMesh(m),T(0,0,-.36));
+      }
+      this.heldGuns.set(w,parts);
+    }
+    return this.heldGuns.get(w);
+  }
+
   buffer(mesh) {
     const gl = this.gl;
     const buffer = gl.createBuffer();
@@ -2908,6 +2926,19 @@ export class Renderer {
       if (!this.propBuffers.has(key)) this.propBuffers.set(key,this.buffer({ vertices:propPiece(mapId,p.prop).vertices }));
       gl.uniformMatrix4fv(this.uniform.uModel,false,propMatrix(p,propPiece(mapId,p.prop)));
       this.draw(this.propBuffers.get(key));
+    }
+    // Everyone carries the weapon they hold now in the right hand, so you can tell an AWP from a pistol at a glance.
+    for (const p of players) {
+      if (p.hp <= 0 || p.prop >= 0 || !(p.w >= 0) || !GUNS[p.w]) continue;
+      if (p.self && profile) continue;
+      const parts = this.heldGun(p.w);
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw), sy = p.crouch ? .72 : 1;
+      const at = [p.x+c*.27+s*.42,p.y+1.1*sy,p.z+s*.27-c*.42];
+      const hold = chain(T(...at),RY(-p.yaw),RX((p.pitch || 0)*.75),SCALE(1.12),T(0,.15,-.11));
+      for (const [buffer,offset] of parts) {
+        gl.uniformMatrix4fv(this.uniform.uModel,false,offset ? chain(hold,offset) : hold);
+        this.draw(buffer);
+      }
     }
     gl.uniformMatrix4fv(this.uniform.uModel,false,IDENTITY);
     const facing = direction(yaw,pitch);
