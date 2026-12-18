@@ -335,7 +335,7 @@ function gridMap(def) {
 // ---- «Новорічне місто RSOC» — one big map for the party (~105 × 105 m). ----
 // A ring road, four avenues into the Christmas-tree plaza and four districts:
 // Ярмарок (B site), Депо (A site), Офіс RSOC and Ковзанка. Banner slots wait for Flow art
-// in public/banners/b1.jpg … b12.jpg; until a file exists the slot shows an ad placeholder.
+// in public/banners/b1.jpg … b20.jpg; until a file exists the slot shows an ad placeholder.
 {
   const g = gridMap({
     cols:48, rows:48, cell:2.2, wallHeight:6.6,
@@ -374,16 +374,21 @@ function gridMap(def) {
     .flatMap(r => zone(r,0).filter((_,i) => i % 9 === 0)).map(toCenter)
     .filter(([x,z]) => Math.hypot(x,z) > 4 && solids.every(b => !overlaps(x,z,b,.9)));
   // Banner slots: [x, y, z, normal x, normal z, width, height].
-  const F = 11.0, R = 44.0, M = 7.7;
+  const F = 11.0, R = 44.0, M = 7.7, I = 35.2;
   const slots = [
     [-M,3.6,-F+.03,0,1],[M,3.6,-F+.03,0,1],[-M,3.6,F-.03,0,-1],[M,3.6,F-.03,0,-1],
     [-F+.03,3.6,-M,1,0],[-F+.03,3.6,M,1,0],[F-.03,3.6,-M,-1,0],[F-.03,3.6,M,-1,0],
     [-15.4,3.6,-R+.03,0,1],[15.4,3.6,-R+.03,0,1],[-15.4,3.6,R-.03,0,-1],[15.4,3.6,R-.03,0,-1],
+    // b13–b20: outer ring-road walls east and west, and the inner ring walls facing the road.
+    [-R+.03,3.6,-15.4,1,0],[-R+.03,3.6,15.4,1,0],[R-.03,3.6,-15.4,-1,0],[R-.03,3.6,15.4,-1,0],
+    [-15.4,3.6,-I-.03,0,-1],[15.4,3.6,-I-.03,0,-1],[-15.4,3.6,I+.03,0,1],[15.4,3.6,I+.03,0,1],
   ];
   const ADS = ['Need a car but can’t afford one?','There are cash assistance programs for single moms','Busti · jedna miarka z wodą',
     'BLACK FRIDAY · −57% · kod BLACK','Have you ever heard of car sale options?','Poznajcie Martę','Grants for snowball business. Learn more',
     'Bathroom repair assistance for seniors','Kupujesz 3 — czwarte w prezencie','Many people may not even know they exist',
-    'Affordable cars for disabled adults','Learn how to apply'];
+    'Affordable cars for disabled adults','Learn how to apply',
+    'Dental implants for snowmen · cost guide','HVAC replacement for igloos','Headshot insurance · compare rates','Mandarynki na raty 0%',
+    'Free respawn for seniors','Lost your K/D?','Single campers near you','Have you heard of snowball programs?'];
   MAPS.mega = {
     title:'Новорічне місто RSOC', label:'FROST CITY', size:g.size, big:true, grid:g.open,
     tagline:'Велике місто: площа з ялинкою, ярмарок, депо, офіс RSOC і ковзанка.', sky:[0.05,0.09,0.16],
