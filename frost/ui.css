@@ -111,6 +111,9 @@ kbd{display:inline-grid;place-items:center;min-width:22px;font:900 .72rem/1 var(
 .room-settings summary::before{color:var(--sun)}
 .room-settings summary>span{color:var(--muted)}
 .rule-grid .field{background:rgba(20,6,60,.5)}
+/* Long mode names must not push the grid wider than the lobby panel on phones. */
+.rule-grid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.rule-grid select{width:100%;min-width:0;text-overflow:ellipsis}
 .room-settings p{color:var(--muted)}
 .primary{min-height:56px;font-size:1.08rem}
 .lobby .primary{margin-top:16px;width:100%}
@@ -277,6 +280,7 @@ dialog.buy-menu[open],#shop.buy-menu[open]{display:grid}
 .team-bar .ct-side{background:linear-gradient(180deg,var(--sky-hi),var(--sky))!important}
 .team-bar .phase{background:var(--panel)!important}
 .team-bar b,.team-bar strong{font-weight:1000;text-shadow:0 2px 0 var(--edge)}
+.team-bar .t-side b,.team-bar .ct-side b{color:#fff}.team-bar .t-side small,.team-bar .ct-side small{color:#fff;opacity:.92}
 .combat-note,.obj-hint,.resume-hint,.shield-note,.spectate-note{font-weight:900}
 
 @media(prefers-reduced-motion:reduce){.arena,.buy-card,.button,.pause-row{transition:none}.arena:hover,.buy-card:hover,.arena.selected{transform:none}}
